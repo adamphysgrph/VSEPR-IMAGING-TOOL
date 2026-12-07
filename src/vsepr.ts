@@ -1,16 +1,15 @@
-/** VSEPR geometry lookup for a central atom with bonding domains + lone pairs. */
+/** VSEPR geometry for a generic central atom (bonds + lone pairs). */
+
+export type Vec3 = { x: number; y: number; z: number }
 
 export type MoleculeState = {
   bonds: number
   lonePairs: number
-  centralLabel: string
-  ligandLabel: string
   title: string
 }
 
 export type VseprResult = {
   stericNumber: number
-  axe: string
   electronGeometry: string
   molecularGeometry: string
   bondAngle: string
@@ -24,13 +23,13 @@ export const MAX_DOMAINS = 6
 
 const TABLE: Record<
   string,
-  Omit<VseprResult, 'stericNumber' | 'axe' | 'valid'>
+  Omit<VseprResult, 'stericNumber' | 'valid'>
 > = {
   '2-0': {
     electronGeometry: 'Linear',
     molecularGeometry: 'Linear',
     bondAngle: '180°',
-    description: 'Two bonding domains push to opposite sides of the central atom.',
+    description: 'Two bonding domains push to opposite sides of the nucleus.',
   },
   '3-0': {
     electronGeometry: 'Trigonal planar',
@@ -48,7 +47,7 @@ const TABLE: Record<
     electronGeometry: 'Tetrahedral',
     molecularGeometry: 'Tetrahedral',
     bondAngle: '109.5°',
-    description: 'Four bonding domains fill a tetrahedron — classic methane geometry.',
+    description: 'Four bonding domains fill a tetrahedron around the nucleus.',
   },
   '3-1': {
     electronGeometry: 'Tetrahedral',
@@ -60,7 +59,7 @@ const TABLE: Record<
     electronGeometry: 'Tetrahedral',
     molecularGeometry: 'Bent',
     bondAngle: '~104.5°',
-    description: 'Two lone pairs bend the remaining bonds — water’s familiar V shape.',
+    description: 'Two lone pairs bend the remaining bonds into a V shape.',
   },
   '5-0': {
     electronGeometry: 'Trigonal bipyramidal',
@@ -72,7 +71,7 @@ const TABLE: Record<
     electronGeometry: 'Trigonal bipyramidal',
     molecularGeometry: 'Seesaw',
     bondAngle: '~90° / ~120°',
-    description: 'The lone pair prefers an equatorial site, tipping the molecule into a seesaw.',
+    description: 'The lone pair prefers an equatorial site, tipping the model into a seesaw.',
   },
   '3-2': {
     electronGeometry: 'Trigonal bipyramidal',
@@ -108,302 +107,174 @@ const TABLE: Record<
 
 export function classify(bonds: number, lonePairs: number): VseprResult {
   const stericNumber = bonds + lonePairs
-  const axe = `AX${bonds}${lonePairs > 0 ? `E${lonePairs === 1 ? '' : lonePairs}` : ''}`
   const key = `${bonds}-${lonePairs}`
   const entry = TABLE[key]
 
   if (!entry || stericNumber < 2 || stericNumber > MAX_DOMAINS) {
     return {
       stericNumber,
-      axe,
       electronGeometry: '—',
       molecularGeometry: 'Incomplete',
       bondAngle: '—',
       description:
         stericNumber < 2
           ? 'Add bonds or lone pairs until there are at least two electron domains.'
-          : 'VSEPR models for intro chemistry usually stop at six electron domains.',
+          : 'Intro VSEPR models usually stop at six electron domains.',
       valid: false,
     }
   }
 
   return {
     stericNumber,
-    axe,
     ...entry,
     valid: true,
   }
 }
 
-/** Unit vectors for bonding domains in a 2D projection of common VSEPR shapes. */
-export function bondDirections(
-  bonds: number,
-  lonePairs: number,
-): { x: number; y: number }[] {
-  const steric = bonds + lonePairs
-  const result = classify(bonds, lonePairs)
+function v(x: number, y: number, z: number): Vec3 {
+  return { x, y, z }
+}
 
-  // Prefer molecular geometry for drawing bond endpoints when valid.
-  const shape = result.valid ? result.molecularGeometry : 'fallback'
+function norm(vec: Vec3): Vec3 {
+  const len = Math.hypot(vec.x, vec.y, vec.z) || 1
+  return { x: vec.x / len, y: vec.y / len, z: vec.z / len }
+}
 
-  switch (shape) {
-    case 'Linear':
+/** Parent electron-domain slots for a steric number (unit vectors). */
+function electronSlots(steric: number): Vec3[] {
+  switch (steric) {
+    case 2:
+      return [v(1, 0, 0), v(-1, 0, 0)]
+    case 3:
       return [
-        { x: 1, y: 0 },
-        { x: -1, y: 0 },
-      ].slice(0, bonds)
-    case 'Trigonal planar':
-      return [
-        { x: 0, y: -1 },
-        { x: 0.866, y: 0.5 },
-        { x: -0.866, y: 0.5 },
-      ].slice(0, bonds)
-    case 'Bent':
-      if (steric === 3) {
-        return [
-          { x: 0.866, y: 0.5 },
-          { x: -0.866, y: 0.5 },
-        ]
-      }
-      // water-like
-      return [
-        { x: 0.72, y: 0.7 },
-        { x: -0.72, y: 0.7 },
+        v(1, 0, 0),
+        v(-0.5, Math.sqrt(3) / 2, 0),
+        v(-0.5, -Math.sqrt(3) / 2, 0),
       ]
-    case 'Tetrahedral':
+    case 4:
       return [
-        { x: 0, y: -1 },
-        { x: 0.94, y: 0.34 },
-        { x: -0.94, y: 0.34 },
-        { x: 0, y: 0.85 },
-      ].slice(0, bonds)
-    case 'Trigonal pyramidal':
-      return [
-        { x: 0, y: 0.95 },
-        { x: 0.9, y: -0.35 },
-        { x: -0.9, y: -0.35 },
+        norm(v(1, 1, 1)),
+        norm(v(1, -1, -1)),
+        norm(v(-1, 1, -1)),
+        norm(v(-1, -1, 1)),
       ]
-    case 'Trigonal bipyramidal':
+    case 5:
+      // Equatorial first (lone pairs prefer these), then axial.
       return [
-        { x: 0, y: -1 },
-        { x: 0, y: 1 },
-        { x: 1, y: 0 },
-        { x: -0.5, y: 0.15 },
-        { x: -0.5, y: -0.15 },
-      ].slice(0, bonds)
-    case 'Seesaw':
-      return [
-        { x: 0, y: -1 },
-        { x: 0, y: 1 },
-        { x: 0.95, y: 0.1 },
-        { x: -0.7, y: 0.2 },
+        v(1, 0, 0),
+        v(-0.5, Math.sqrt(3) / 2, 0),
+        v(-0.5, -Math.sqrt(3) / 2, 0),
+        v(0, 0, 1),
+        v(0, 0, -1),
       ]
-    case 'T-shaped':
+    case 6:
+      // ±z first so two lone pairs land opposite (square planar).
       return [
-        { x: 0, y: -1 },
-        { x: 0, y: 1 },
-        { x: 1, y: 0 },
-      ]
-    case 'Octahedral':
-      return [
-        { x: 0, y: -1 },
-        { x: 0, y: 1 },
-        { x: 1, y: 0 },
-        { x: -1, y: 0 },
-        { x: 0.55, y: 0.55 },
-        { x: -0.55, y: -0.55 },
-      ].slice(0, bonds)
-    case 'Square pyramidal':
-      return [
-        { x: 0, y: -0.95 },
-        { x: 1, y: 0.15 },
-        { x: -1, y: 0.15 },
-        { x: 0.55, y: 0.85 },
-        { x: -0.55, y: 0.85 },
-      ]
-    case 'Square planar':
-      return [
-        { x: 1, y: 0 },
-        { x: -1, y: 0 },
-        { x: 0, y: 1 },
-        { x: 0, y: -1 },
+        v(0, 0, 1),
+        v(0, 0, -1),
+        v(1, 0, 0),
+        v(-1, 0, 0),
+        v(0, 1, 0),
+        v(0, -1, 0),
       ]
     default:
-      return evenlySpaced(bonds)
+      return []
   }
 }
 
-/** Lone-pair lobe directions — fill remaining electron-domain slots. */
-export function lonePairDirections(
+/**
+ * Split electron-domain slots into bond directions and lone-pair directions.
+ * Lone pairs take preferred slots (equatorial in TBP, opposite in octahedral).
+ */
+export function domainLayout(
   bonds: number,
   lonePairs: number,
-): { x: number; y: number }[] {
+): { bonds: Vec3[]; lonePairs: Vec3[] } {
   const steric = bonds + lonePairs
-  if (lonePairs <= 0) return []
+  if (steric <= 0) return { bonds: [], lonePairs: [] }
 
-  const result = classify(bonds, lonePairs)
-  const mol = result.valid ? result.molecularGeometry : ''
+  const slots =
+    steric >= 2 && steric <= 6
+      ? electronSlots(steric)
+      : evenlyOnSphere(Math.max(steric, 1))
 
-  // Hand-tuned placements so lobes don't overlap drawn bonds.
-  if (mol === 'Bent' && steric === 3) {
-    return [{ x: 0, y: -1 }]
-  }
-  if (mol === 'Bent' && steric === 4) {
-    return [
-      { x: 0.45, y: -0.9 },
-      { x: -0.45, y: -0.9 },
-    ]
-  }
-  if (mol === 'Trigonal pyramidal') {
-    return [{ x: 0, y: -1 }]
-  }
-  if (mol === 'Seesaw') {
-    return [{ x: -0.95, y: -0.15 }]
-  }
-  if (mol === 'T-shaped') {
-    return [
-      { x: -0.85, y: 0.35 },
-      { x: -0.85, y: -0.35 },
-    ]
-  }
-  if (mol === 'Linear' && steric === 5) {
-    return [
-      { x: 0.7, y: 0.55 },
-      { x: -0.35, y: 0.75 },
-      { x: -0.35, y: -0.75 },
-    ]
-  }
-  if (mol === 'Square pyramidal') {
-    return [{ x: 0, y: 0.15 }]
-  }
-  if (mol === 'Square planar') {
-    return [
-      { x: 0.55, y: 0.55 },
-      { x: -0.55, y: -0.55 },
-    ]
-  }
-
-  // Generic: place opposite of bond cluster / evenly around.
-  const bondDirs = bondDirections(bonds, 0)
-  const usedAngles = bondDirs.map((d) => Math.atan2(d.y, d.x))
-  const candidates = evenlySpaced(Math.max(steric, lonePairs + bonds))
-  const free = candidates.filter((c) => {
-    const a = Math.atan2(c.y, c.x)
-    return usedAngles.every((u) => angularDistance(a, u) > 0.45)
-  })
-  return free.slice(0, lonePairs)
+  // Lone pairs consume preferred slots first; bonds take the rest.
+  const loneDirs = slots.slice(0, lonePairs)
+  const bondDirs = slots.slice(lonePairs, lonePairs + bonds)
+  return { bonds: bondDirs, lonePairs: loneDirs }
 }
 
-function evenlySpaced(n: number): { x: number; y: number }[] {
+function evenlyOnSphere(n: number): Vec3[] {
   if (n <= 0) return []
-  return Array.from({ length: n }, (_, i) => {
-    const angle = -Math.PI / 2 + (i * 2 * Math.PI) / n
-    return { x: Math.cos(angle), y: Math.sin(angle) }
-  })
-}
-
-function angularDistance(a: number, b: number): number {
-  let d = Math.abs(a - b) % (Math.PI * 2)
-  if (d > Math.PI) d = Math.PI * 2 - d
-  return d
+  if (n === 1) return [v(0, 1, 0)]
+  // Fibonacci sphere
+  const out: Vec3[] = []
+  const golden = Math.PI * (3 - Math.sqrt(5))
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (i / (n - 1)) * 2
+    const radius = Math.sqrt(Math.max(0, 1 - y * y))
+    const theta = golden * i
+    out.push(v(Math.cos(theta) * radius, y, Math.sin(theta) * radius))
+  }
+  return out
 }
 
 export const PRESETS: { name: string; state: MoleculeState; tip: string }[] = [
   {
-    name: 'CO₂',
-    tip: 'Linear · AX₂',
-    state: {
-      bonds: 2,
-      lonePairs: 0,
-      centralLabel: 'C',
-      ligandLabel: 'O',
-      title: 'Carbon dioxide',
-    },
+    name: 'Linear',
+    tip: '2 bonds',
+    state: { bonds: 2, lonePairs: 0, title: 'Linear' },
   },
   {
-    name: 'BF₃',
-    tip: 'Trigonal planar · AX₃',
-    state: {
-      bonds: 3,
-      lonePairs: 0,
-      centralLabel: 'B',
-      ligandLabel: 'F',
-      title: 'Boron trifluoride',
-    },
+    name: 'Trigonal planar',
+    tip: '3 bonds',
+    state: { bonds: 3, lonePairs: 0, title: 'Trigonal planar' },
   },
   {
-    name: 'CH₄',
-    tip: 'Tetrahedral · AX₄',
-    state: {
-      bonds: 4,
-      lonePairs: 0,
-      centralLabel: 'C',
-      ligandLabel: 'H',
-      title: 'Methane',
-    },
+    name: 'Tetrahedral',
+    tip: '4 bonds',
+    state: { bonds: 4, lonePairs: 0, title: 'Tetrahedral' },
   },
   {
-    name: 'NH₃',
-    tip: 'Trigonal pyramidal · AX₃E',
-    state: {
-      bonds: 3,
-      lonePairs: 1,
-      centralLabel: 'N',
-      ligandLabel: 'H',
-      title: 'Ammonia',
-    },
+    name: 'Trigonal pyramidal',
+    tip: '3 bonds · 1 lone pair',
+    state: { bonds: 3, lonePairs: 1, title: 'Trigonal pyramidal' },
   },
   {
-    name: 'H₂O',
-    tip: 'Bent · AX₂E₂',
-    state: {
-      bonds: 2,
-      lonePairs: 2,
-      centralLabel: 'O',
-      ligandLabel: 'H',
-      title: 'Water',
-    },
+    name: 'Bent',
+    tip: '2 bonds · 2 lone pairs',
+    state: { bonds: 2, lonePairs: 2, title: 'Bent' },
   },
   {
-    name: 'PCl₅',
-    tip: 'Trigonal bipyramidal · AX₅',
-    state: {
-      bonds: 5,
-      lonePairs: 0,
-      centralLabel: 'P',
-      ligandLabel: 'Cl',
-      title: 'Phosphorus pentachloride',
-    },
+    name: 'Trigonal bipyramidal',
+    tip: '5 bonds',
+    state: { bonds: 5, lonePairs: 0, title: 'Trigonal bipyramidal' },
   },
   {
-    name: 'SF₆',
-    tip: 'Octahedral · AX₆',
-    state: {
-      bonds: 6,
-      lonePairs: 0,
-      centralLabel: 'S',
-      ligandLabel: 'F',
-      title: 'Sulfur hexafluoride',
-    },
+    name: 'Seesaw',
+    tip: '4 bonds · 1 lone pair',
+    state: { bonds: 4, lonePairs: 1, title: 'Seesaw' },
   },
   {
-    name: 'XeF₄',
-    tip: 'Square planar · AX₄E₂',
-    state: {
-      bonds: 4,
-      lonePairs: 2,
-      centralLabel: 'Xe',
-      ligandLabel: 'F',
-      title: 'Xenon tetrafluoride',
-    },
+    name: 'T-shaped',
+    tip: '3 bonds · 2 lone pairs',
+    state: { bonds: 3, lonePairs: 2, title: 'T-shaped' },
+  },
+  {
+    name: 'Octahedral',
+    tip: '6 bonds',
+    state: { bonds: 6, lonePairs: 0, title: 'Octahedral' },
+  },
+  {
+    name: 'Square planar',
+    tip: '4 bonds · 2 lone pairs',
+    state: { bonds: 4, lonePairs: 2, title: 'Square planar' },
   },
 ]
 
 export const DEFAULT_STATE: MoleculeState = {
   bonds: 4,
   lonePairs: 0,
-  centralLabel: 'C',
-  ligandLabel: 'H',
   title: 'Student model',
 }
 

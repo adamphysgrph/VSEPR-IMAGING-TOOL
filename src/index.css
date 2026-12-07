@@ -253,42 +253,22 @@ input {
   animation: stageIn 500ms ease both;
 }
 
-.molecule-svg {
+.molecule-canvas-wrap {
+  width: 100%;
+  height: min(58vh, 460px);
+  min-height: 300px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.molecule-canvas-wrap:active {
+  cursor: grabbing;
+}
+
+.molecule-canvas-wrap canvas {
   display: block;
-  width: min(100%, 460px);
-  margin: 0.4rem auto 0;
-  aspect-ratio: 1;
-}
-
-.atom-label {
-  fill: #f7fffc;
-  font-family: 'Manrope', system-ui, sans-serif;
-  font-weight: 700;
-  font-size: 18px;
-  pointer-events: none;
-}
-
-.atom-label.ligand {
-  font-size: 15px;
-  fill: #1a1208;
-}
-
-.bond-group,
-.lone-group {
-  animation: domainIn 420ms ease both;
-}
-
-.bond-group:nth-child(3) {
-  animation-delay: 40ms;
-}
-.bond-group:nth-child(4) {
-  animation-delay: 80ms;
-}
-.bond-group:nth-child(5) {
-  animation-delay: 120ms;
-}
-.bond-group:nth-child(6) {
-  animation-delay: 160ms;
+  width: 100% !important;
+  height: 100% !important;
 }
 
 .stage-caption {
@@ -301,15 +281,15 @@ input {
   border-top: 1px solid rgba(125, 211, 199, 0.1);
 }
 
-.caption-axe {
+.caption-shape {
   font-weight: 700;
   color: var(--teal-bright);
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
 }
 
-.caption-shape {
+.caption-hint {
   color: var(--ink-muted);
-  font-size: 0.95rem;
+  font-size: 0.88rem;
 }
 
 .legend {
@@ -333,8 +313,13 @@ input {
   border-radius: 999px;
 }
 
+.swatch.nucleus {
+  background: #2a3338;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15);
+}
+
 .swatch.bond {
-  background: var(--teal);
+  background: #e8eef2;
 }
 
 .swatch.lone {
@@ -382,6 +367,10 @@ input {
   grid-template-columns: 1.4fr 0.8fr 0.8fr;
   gap: 0.65rem;
   margin-top: 1rem;
+}
+
+.field-grid.single {
+  grid-template-columns: 1fr;
 }
 
 .field-grid label {

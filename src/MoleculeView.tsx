@@ -1,153 +1,212 @@
+import { Canvas, useThree } from '@react-three/fiber'
+import { OrbitControls } from '@react-three/drei'
 import {
-  bondDirections,
-  classify,
-  lonePairDirections,
-  type MoleculeState,
-} from './vsepr'
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  type RefObject,
+} from 'react'
+import * as THREE from 'three'
+import { classify, domainLayout, type MoleculeState, type Vec3 } from './vsepr'
+
+export type MoleculeViewHandle = {
+  exportPng: () => string | null
+}
 
 type Props = {
   state: MoleculeState
   exportId?: string
 }
 
-const SIZE = 420
-const CX = SIZE / 2
-const CY = SIZE / 2
-const BOND_LEN = 118
-const LONE_LEN = 78
+const BOND_LEN = 1.55
+const LONE_LEN = 1.15
+const CENTRAL_R = 0.42
+const LIGAND_R = 0.28
 
-export function MoleculeView({ state, exportId = 'molecule-stage' }: Props) {
-  const result = classify(state.bonds, state.lonePairs)
-  const bonds = bondDirections(state.bonds, state.lonePairs)
-  const lones = lonePairDirections(state.bonds, state.lonePairs)
+export const MoleculeView = forwardRef<MoleculeViewHandle, Props>(
+  function MoleculeView({ state, exportId = 'molecule-stage' }, ref) {
+    const result = classify(state.bonds, state.lonePairs)
+    const exportApi = useMemo(() => ({ current: null as null | (() => string | null) }), [])
+
+    useImperativeHandle(ref, () => ({
+      exportPng: () => exportApi.current?.() ?? null,
+    }))
+
+    return (
+      <div
+        id={exportId}
+        className="molecule-stage"
+        role="img"
+        aria-label={`${state.title}: ${result.molecularGeometry}. Drag to rotate.`}
+      >
+        <div className="molecule-canvas-wrap">
+          <Canvas
+            camera={{ position: [2.8, 1.8, 3.2], fov: 42, near: 0.1, far: 40 }}
+            gl={{
+              antialias: true,
+              preserveDrawingBuffer: true,
+              alpha: false,
+            }}
+            dpr={[1, 2]}
+            onCreated={({ gl }) => {
+              gl.setClearColor(new THREE.Color('#0c2422'))
+            }}
+          >
+            <ExportBridge api={exportApi} />
+            <color attach="background" args={['#0c2422']} />
+            <ambientLight intensity={0.55} />
+            <directionalLight position={[4, 6, 3]} intensity={1.15} />
+            <directionalLight position={[-3, -2, -4]} intensity={0.35} />
+            <MoleculeModel bonds={state.bonds} lonePairs={state.lonePairs} />
+            <OrbitControls
+              enablePan={false}
+              minDistance={2.2}
+              maxDistance={8}
+              enableDamping
+              dampingFactor={0.08}
+            />
+          </Canvas>
+        </div>
+
+        <div className="stage-caption">
+          <span className="caption-shape">
+            {result.valid ? result.molecularGeometry : 'Build a valid model'}
+          </span>
+          <span className="caption-hint">Drag to rotate · scroll to zoom</span>
+        </div>
+      </div>
+    )
+  },
+)
+
+function ExportBridge({
+  api,
+}: {
+  api: { current: null | (() => string | null) }
+}) {
+  const { gl } = useThree()
+  useEffect(() => {
+    api.current = () => {
+      try {
+        return gl.domElement.toDataURL('image/png')
+      } catch {
+        return null
+      }
+    }
+    return () => {
+      api.current = null
+    }
+  }, [api, gl])
+  return null
+}
+
+function MoleculeModel({
+  bonds,
+  lonePairs,
+}: {
+  bonds: number
+  lonePairs: number
+}) {
+  const layout = useMemo(
+    () => domainLayout(bonds, lonePairs),
+    [bonds, lonePairs],
+  )
 
   return (
-    <div
-      id={exportId}
-      className="molecule-stage"
-      role="img"
-      aria-label={`${state.title}: ${result.molecularGeometry}, ${result.axe}`}
-    >
-      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="molecule-svg">
-        <defs>
-          <radialGradient id="atomGlow" cx="35%" cy="30%" r="65%">
-            <stop offset="0%" stopColor="#7dd3c7" />
-            <stop offset="55%" stopColor="#1a6b63" />
-            <stop offset="100%" stopColor="#0d3d3a" />
-          </radialGradient>
-          <radialGradient id="ligandGlow" cx="35%" cy="30%" r="65%">
-            <stop offset="0%" stopColor="#f0e6d2" />
-            <stop offset="70%" stopColor="#c4a574" />
-            <stop offset="100%" stopColor="#8a6b3d" />
-          </radialGradient>
-          <filter id="softShadow" x="-40%" y="-40%" width="180%" height="180%">
-            <feDropShadow
-              dx="0"
-              dy="4"
-              stdDeviation="4"
-              floodColor="#041816"
-              floodOpacity="0.45"
-            />
-          </filter>
-        </defs>
-
-        {/* subtle orbit rings */}
-        <circle
-          cx={CX}
-          cy={CY}
-          r={BOND_LEN}
-          fill="none"
-          stroke="rgba(125, 211, 199, 0.12)"
-          strokeWidth="1"
-          strokeDasharray="4 8"
+    <group>
+      {/* Central nucleus — generic dark sphere */}
+      <mesh>
+        <sphereGeometry args={[CENTRAL_R, 48, 48]} />
+        <meshStandardMaterial
+          color="#2a3338"
+          roughness={0.35}
+          metalness={0.15}
         />
+      </mesh>
 
-        {bonds.map((dir, i) => {
-          const x2 = CX + dir.x * BOND_LEN
-          const y2 = CY + dir.y * BOND_LEN
-          return (
-            <g key={`bond-${i}`} className="bond-group">
-              <line
-                x1={CX}
-                y1={CY}
-                x2={x2}
-                y2={y2}
-                stroke="#5ec4b6"
-                strokeWidth="6"
-                strokeLinecap="round"
-                opacity="0.9"
-              />
-              <circle
-                cx={x2}
-                cy={y2}
-                r="22"
-                fill="url(#ligandGlow)"
-                filter="url(#softShadow)"
-              />
-              <text
-                x={x2}
-                y={y2 + 1}
-                textAnchor="middle"
-                dominantBaseline="middle"
-                className="atom-label ligand"
-              >
-                {state.ligandLabel}
-              </text>
-            </g>
-          )
-        })}
-
-        {lones.map((dir, i) => {
-          const bx = CX + dir.x * (LONE_LEN * 0.35)
-          const by = CY + dir.y * (LONE_LEN * 0.35)
-          const tipX = CX + dir.x * LONE_LEN
-          const tipY = CY + dir.y * LONE_LEN
-          const ox = -dir.y
-          const oy = dir.x
-          const d1x = tipX + ox * 10
-          const d1y = tipY + oy * 10
-          const d2x = tipX - ox * 10
-          const d2y = tipY - oy * 10
-          return (
-            <g key={`lone-${i}`} className="lone-group">
-              <path
-                d={`M ${bx} ${by} Q ${tipX} ${tipY} ${d1x} ${d1y} M ${bx} ${by} Q ${tipX} ${tipY} ${d2x} ${d2y}`}
-                fill="none"
-                stroke="#e8a54b"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                opacity="0.95"
-              />
-              <circle cx={d1x} cy={d1y} r="5.5" fill="#f0b35c" />
-              <circle cx={d2x} cy={d2y} r="5.5" fill="#f0b35c" />
-            </g>
-          )
-        })}
-
-        <circle
-          cx={CX}
-          cy={CY}
-          r="32"
-          fill="url(#atomGlow)"
-          filter="url(#softShadow)"
-        />
-        <text
-          x={CX}
-          y={CY + 1}
-          textAnchor="middle"
-          dominantBaseline="middle"
-          className="atom-label central"
-        >
-          {state.centralLabel}
-        </text>
-      </svg>
-
-      <div className="stage-caption">
-        <span className="caption-axe">{result.axe}</span>
-        <span className="caption-shape">
-          {result.valid ? result.molecularGeometry : 'Build a valid model'}
-        </span>
-      </div>
-    </div>
+      {layout.bonds.map((dir, i) => (
+        <Bond key={`b-${i}`} dir={dir} />
+      ))}
+      {layout.lonePairs.map((dir, i) => (
+        <LonePair key={`lp-${i}`} dir={dir} />
+      ))}
+    </group>
   )
 }
+
+function Bond({ dir }: { dir: Vec3 }) {
+  const end = useMemo(
+    () => new THREE.Vector3(dir.x, dir.y, dir.z).multiplyScalar(BOND_LEN),
+    [dir.x, dir.y, dir.z],
+  )
+  const mid = useMemo(() => end.clone().multiplyScalar(0.5), [end])
+  const quat = useMemo(() => {
+    const q = new THREE.Quaternion()
+    q.setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      end.clone().normalize(),
+    )
+    return q
+  }, [end])
+
+  return (
+    <group>
+      <mesh position={mid} quaternion={quat}>
+        <cylinderGeometry args={[0.07, 0.07, BOND_LEN, 20]} />
+        <meshStandardMaterial color="#8a9aa3" roughness={0.45} metalness={0.05} />
+      </mesh>
+      <mesh position={end}>
+        <sphereGeometry args={[LIGAND_R, 40, 40]} />
+        <meshStandardMaterial
+          color="#e8eef2"
+          roughness={0.4}
+          metalness={0.05}
+        />
+      </mesh>
+    </group>
+  )
+}
+
+function LonePair({ dir }: { dir: Vec3 }) {
+  const tip = useMemo(
+    () =>
+      new THREE.Vector3(dir.x, dir.y, dir.z).multiplyScalar(LONE_LEN * 0.72),
+    [dir.x, dir.y, dir.z],
+  )
+  const quat = useMemo(() => {
+    const q = new THREE.Quaternion()
+    q.setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      tip.clone().normalize(),
+    )
+    return q
+  }, [tip])
+
+  return (
+    <group position={tip} quaternion={quat}>
+      {/* Textbook-style balloon lobe */}
+      <mesh position={[0, 0.15, 0]} scale={[0.55, 0.95, 0.55]}>
+        <sphereGeometry args={[0.38, 32, 32]} />
+        <meshStandardMaterial
+          color="#e8a54b"
+          transparent
+          opacity={0.72}
+          roughness={0.55}
+          metalness={0}
+          depthWrite={false}
+        />
+      </mesh>
+      <mesh position={[0.1, 0.42, 0]}>
+        <sphereGeometry args={[0.07, 16, 16]} />
+        <meshStandardMaterial color="#f5c56d" />
+      </mesh>
+      <mesh position={[-0.1, 0.42, 0]}>
+        <sphereGeometry args={[0.07, 16, 16]} />
+        <meshStandardMaterial color="#f5c56d" />
+      </mesh>
+    </group>
+  )
+}
+
+export type MoleculeViewRef = RefObject<MoleculeViewHandle | null>

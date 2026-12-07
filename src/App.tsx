@@ -1,6 +1,5 @@
-import { toPng } from 'html-to-image'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { MoleculeView } from './MoleculeView'
+import { MoleculeView, type MoleculeViewHandle } from './MoleculeView'
 import {
   canAddBond,
   canAddLonePair,
@@ -20,6 +19,7 @@ export default function App() {
   const [notice, setNotice] = useState<ExportNotice>(null)
   const [importError, setImportError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const moleculeRef = useRef<MoleculeViewHandle>(null)
   const stageId = useId().replace(/:/g, '')
   const exportId = `molecule-stage-${stageId}`
   const result = classify(state.bonds, state.lonePairs)
@@ -64,39 +64,40 @@ export default function App() {
     adjustDomains({ lonePairs: state.lonePairs - 1 })
   }
 
-  const exportPng = async () => {
-    const node = document.getElementById(exportId)
-    if (!node) {
-      setNotice({ kind: 'err', text: 'Could not find the molecule stage to export.' })
+  const exportPng = () => {
+    const dataUrl = moleculeRef.current?.exportPng()
+    if (!dataUrl) {
+      setNotice({
+        kind: 'err',
+        text: 'PNG export failed. Rotate the model once, then try again.',
+      })
       return
     }
-    try {
-      const dataUrl = await toPng(node, {
-        pixelRatio: 2,
-        cacheBust: true,
-        backgroundColor: '#0c2422',
-      })
-      const link = document.createElement('a')
-      const slug = (state.title || 'molecule')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
-      link.download = `${slug || 'molecule'}-${result.axe.toLowerCase()}.png`
-      link.href = dataUrl
-      link.click()
-      setNotice({ kind: 'ok', text: 'PNG downloaded — ready for slides or worksheets.' })
-    } catch {
-      setNotice({ kind: 'err', text: 'PNG export failed. Try again in another browser.' })
-    }
+    const link = document.createElement('a')
+    const shape = result.molecularGeometry
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+    const titleSlug = (state.title || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+    const base =
+      titleSlug && titleSlug !== shape
+        ? `${titleSlug}-${shape || 'shape'}`
+        : shape || titleSlug || 'molecule'
+    link.download = `${base}.png`
+    link.href = dataUrl
+    link.click()
+    setNotice({ kind: 'ok', text: 'PNG downloaded — ready for slides or worksheets.' })
   }
 
   const exportJson = () => {
     const payload = {
-      format: 'vsepr-rigids/v1',
+      format: 'vsepr-rigids/v2',
       exportedAt: new Date().toISOString(),
       molecule: state,
       analysis: {
-        axe: result.axe,
         stericNumber: result.stericNumber,
         electronGeometry: result.electronGeometry,
         molecularGeometry: result.molecularGeometry,
@@ -130,8 +131,6 @@ export default function App() {
       const next: MoleculeState = {
         bonds: clampInt(Number(raw.bonds), 0, MAX_BONDS),
         lonePairs: clampInt(Number(raw.lonePairs), 0, MAX_LONE_PAIRS),
-        centralLabel: String(raw.centralLabel ?? 'X').slice(0, 3),
-        ligandLabel: String(raw.ligandLabel ?? 'Y').slice(0, 3),
         title: String(raw.title ?? 'Imported model').slice(0, 48),
       }
       if (next.bonds + next.lonePairs > MAX_DOMAINS) {
@@ -196,14 +195,17 @@ export default function App() {
           <div className="panel-heading">
             <h1>{state.title}</h1>
             <p>
-              Electron domains decide the shape. Add bonds and lone pairs, then
-              export the diagram for your lesson.
+              A generic nucleus with bonds and lone pairs. Drag the model to
+              inspect every angle, then export for your lesson.
             </p>
           </div>
-          <MoleculeView state={state} exportId={exportId} />
+          <MoleculeView ref={moleculeRef} state={state} exportId={exportId} />
           <div className="legend">
             <span>
-              <i className="swatch bond" /> Bonding domain
+              <i className="swatch nucleus" /> Nucleus
+            </span>
+            <span>
+              <i className="swatch bond" /> Bond
             </span>
             <span>
               <i className="swatch lone" /> Lone pair
@@ -216,7 +218,7 @@ export default function App() {
 
         <aside className="side-stack">
           <section className="panel controls-panel">
-            <h2>Build the central atom</h2>
+            <h2>Build the model</h2>
             <p className="panel-lead">
               Each bond and each lone pair counts as one electron domain.
             </p>
@@ -277,7 +279,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="field-grid">
+            <div className="field-grid single">
               <label>
                 Title
                 <input
@@ -286,38 +288,14 @@ export default function App() {
                   onChange={(e) => patch({ title: e.target.value })}
                 />
               </label>
-              <label>
-                Central atom
-                <input
-                  value={state.centralLabel}
-                  maxLength={3}
-                  onChange={(e) =>
-                    patch({ centralLabel: e.target.value.toUpperCase() })
-                  }
-                />
-              </label>
-              <label>
-                Ligand
-                <input
-                  value={state.ligandLabel}
-                  maxLength={3}
-                  onChange={(e) =>
-                    patch({ ligandLabel: e.target.value.toUpperCase() })
-                  }
-                />
-              </label>
             </div>
           </section>
 
           <section className="panel analysis-panel">
-            <h2>VSEPR readout</h2>
+            <h2>Shape readout</h2>
             <dl className="stats">
               <div>
-                <dt>AXE</dt>
-                <dd>{result.axe}</dd>
-              </div>
-              <div>
-                <dt>Steric number</dt>
+                <dt>Electron domains</dt>
                 <dd>{result.stericNumber}</dd>
               </div>
               <div>
@@ -337,8 +315,8 @@ export default function App() {
           </section>
 
           <section className="panel presets-panel">
-            <h2>Lesson presets</h2>
-            <p className="panel-lead">Jump to common classroom examples.</p>
+            <h2>Shape presets</h2>
+            <p className="panel-lead">Jump to common VSEPR table geometries.</p>
             <div className="preset-grid">
               {PRESETS.map((preset) => (
                 <button
@@ -361,8 +339,9 @@ export default function App() {
       </main>
 
       <footer className="foot">
-        Rigids keeps models exportable as PNG diagrams or JSON lesson files.
-        Shapes follow standard intro-chemistry VSEPR (up to six domains).
+        Rigids keeps generic VSEPR models exportable as PNG diagrams or JSON
+        lesson files. Drag in 3D to see every domain. Shapes follow intro
+        chemistry VSEPR (up to six domains).
       </footer>
     </div>
   )
