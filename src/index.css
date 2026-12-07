@@ -237,9 +237,180 @@ input {
   font-size: 0.92rem;
 }
 
+.tab-bar {
+  display: inline-flex;
+  gap: 0.35rem;
+  margin-bottom: 1rem;
+  padding: 0.3rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(8, 28, 26, 0.55);
+}
+
+.tab-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  padding: 0.45rem 1.1rem;
+  border-radius: 999px;
+  cursor: pointer;
+  font-weight: 600;
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+}
+
+.tab-btn:hover {
+  color: var(--ink);
+}
+
+.tab-btn.active {
+  background: linear-gradient(135deg, #1f7a70, #2a9a8c);
+  color: #f4fffc;
+}
+
+.formula-chip {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-family: 'Manrope', system-ui, sans-serif;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--teal-bright);
+  vertical-align: middle;
+}
+
+.stage-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.1rem;
+}
+
+.stage-tool {
+  padding: 0.4rem 0.9rem;
+  font-size: 0.9rem;
+}
+
+.spin-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--ink-muted);
+  font-size: 0.9rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.spin-toggle input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: #2a9a8c;
+}
+
+.atom-html-label {
+  display: inline-block;
+  padding: 0.05rem 0.35rem;
+  border-radius: 6px;
+  background: rgba(6, 22, 20, 0.72);
+  border: 1px solid rgba(125, 211, 199, 0.25);
+  color: #f4fffc;
+  font-family: 'Manrope', system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
 .stage-panel {
   display: grid;
   gap: 0.85rem;
+}
+
+.examples-panel {
+  max-height: min(78vh, 820px);
+  display: flex;
+  flex-direction: column;
+}
+
+.examples-scroll {
+  overflow: auto;
+  display: grid;
+  gap: 1rem;
+  padding-right: 0.25rem;
+  margin-top: 0.25rem;
+}
+
+.example-group h3 {
+  margin: 0 0 0.45rem;
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 1rem;
+  color: var(--teal-bright);
+}
+
+.example-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.example-btn {
+  text-align: left;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(6, 24, 22, 0.5);
+  color: var(--ink);
+  padding: 0.65rem 0.7rem;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    transform 160ms ease,
+    background 160ms ease;
+}
+
+.example-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(125, 211, 199, 0.4);
+}
+
+.example-btn.active {
+  border-color: rgba(94, 196, 182, 0.65);
+  background: rgba(20, 70, 64, 0.65);
+  box-shadow: inset 0 0 0 1px rgba(94, 196, 182, 0.25);
+}
+
+.example-btn strong {
+  display: block;
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 1.05rem;
+}
+
+.example-btn > span {
+  display: block;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+}
+
+.example-meta {
+  margin-top: 0.2rem !important;
+  font-size: 0.72rem !important;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.example-swatches {
+  display: flex !important;
+  gap: 0.25rem;
+  margin-bottom: 0.35rem;
+}
+
+.example-swatches i {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
 .molecule-stage {
@@ -255,8 +426,8 @@ input {
 
 .molecule-canvas-wrap {
   width: 100%;
-  height: min(58vh, 460px);
-  min-height: 300px;
+  height: min(62vh, 520px);
+  min-height: 340px;
   cursor: grab;
   touch-action: none;
 }
@@ -538,7 +709,8 @@ input {
     text-align: center;
   }
 
-  .preset-grid {
+  .preset-grid,
+  .example-grid {
     grid-template-columns: 1fr;
   }
 
