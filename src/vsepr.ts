@@ -204,6 +204,84 @@ export function domainLayout(
   return { bonds: bondDirs, lonePairs: loneDirs }
 }
 
+function add(a: Vec3, b: Vec3): Vec3 {
+  return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  }
+}
+
+/**
+ * Principal symmetry axis for spinning (Cₙ / C∞).
+ * Returned in the same frame as domainLayout directions.
+ */
+export function principalAxis(bonds: number, lonePairs: number): Vec3 {
+  const layout = domainLayout(bonds, lonePairs)
+  const { molecularGeometry: shape } = classify(bonds, lonePairs)
+  const b = layout.bonds
+  const lp = layout.lonePairs
+
+  if (b.length === 0 && lp.length === 0) return v(0, 1, 0)
+
+  switch (shape) {
+    case 'Linear':
+      // C∞ along the bond axis
+      return b[0] ? norm(b[0]) : v(1, 0, 0)
+    case 'Trigonal planar':
+      // C₃ = normal to the plane (frisbee axis)
+      if (b.length >= 2) return norm(cross(b[0], b[1]))
+      return v(0, 0, 1)
+    case 'Bent': {
+      // C₂ along the in-plane bond bisector
+      if (b.length >= 2) {
+        const bisector = norm(add(b[0], b[1]))
+        if (Math.hypot(bisector.x, bisector.y, bisector.z) > 0.2) return bisector
+      }
+      if (lp.length >= 1) return norm(lp[0])
+      return v(0, 1, 0)
+    }
+    case 'Tetrahedral':
+      // Spin about a C₃ (through one ligand)
+      return b[0] ? norm(b[0]) : v(0, 1, 0)
+    case 'Trigonal pyramidal':
+      // C₃ through the lone pair
+      return lp[0] ? norm(lp[0]) : v(0, 1, 0)
+    case 'Trigonal bipyramidal':
+      // C₃ = axial axis (last two slots when no LPs)
+      if (b.length >= 5) return norm(add(b[3], { x: -b[4].x, y: -b[4].y, z: -b[4].z }))
+      if (b.length >= 2) return norm(b[b.length - 1])
+      return v(0, 0, 1)
+    case 'Seesaw':
+      // Axis through the equatorial lone pair
+      return lp[0] ? norm(lp[0]) : v(0, 1, 0)
+    case 'T-shaped':
+      // C₂ along the unique equatorial stem (first bond after LPs)
+      return b[0] ? norm(b[0]) : v(1, 0, 0)
+    case 'Octahedral':
+      // C₄ along one bond pair
+      return b[0] ? norm(b[0]) : v(0, 0, 1)
+    case 'Square pyramidal':
+      // C₄ through the lone pair / apex
+      return lp[0] ? norm(lp[0]) : v(0, 1, 0)
+    case 'Square planar':
+      // C₄ = normal to the plane (along the lone pairs)
+      return lp[0] ? norm(lp[0]) : v(0, 0, 1)
+    default: {
+      if (lp.length > 0) return norm(lp[0])
+      if (b.length >= 2) {
+        const n = cross(b[0], b[1])
+        if (Math.hypot(n.x, n.y, n.z) > 0.2) return norm(n)
+      }
+      return b[0] ? norm(b[0]) : v(0, 1, 0)
+    }
+  }
+}
+
 function evenlyOnSphere(n: number): Vec3[] {
   if (n <= 0) return []
   if (n === 1) return [v(0, 1, 0)]

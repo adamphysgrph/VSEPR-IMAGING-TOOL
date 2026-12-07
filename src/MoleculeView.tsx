@@ -1,4 +1,4 @@
-import { Canvas, useThree } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import {
   forwardRef,
@@ -10,10 +10,17 @@ import {
 } from 'react'
 import * as THREE from 'three'
 import type { AtomStyle } from './examples'
-import { classify, domainLayout, type MoleculeState, type Vec3 } from './vsepr'
+import {
+  classify,
+  domainLayout,
+  principalAxis,
+  type MoleculeState,
+  type Vec3,
+} from './vsepr'
 
 type OrbitControlsHandle = {
   target: THREE.Vector3
+  enabled: boolean
   update: () => void
 }
 
@@ -36,6 +43,8 @@ type Props = {
 
 const BOND_LEN = 1.55
 const LONE_LEN = 1.15
+const SPIN_RAD_PER_SEC = 0.85
+const HOME_DURATION_MS = 850
 const GENERIC_CENTRAL: AtomStyle = {
   element: '',
   color: '#2a3338',
@@ -47,41 +56,55 @@ const GENERIC_LIGAND: AtomStyle = {
   radius: 0.28,
 }
 
+type HomeAnim = {
+  active: boolean
+  start: number
+  duration: number
+  fromPos: THREE.Vector3
+  toPos: THREE.Vector3
+  fromTarget: THREE.Vector3
+  toTarget: THREE.Vector3
+  fromSpin: number
+  toSpin: number
+}
+
 function homeCameraPosition(steric: number): THREE.Vector3 {
   const dist = 4.2 + Math.max(0, steric - 2) * 0.38
   return new THREE.Vector3(0.35, 1.55, dist)
 }
 
-/** Rotate the model so lone pairs face up and bonds face the camera — textbook pose. */
+function smoothstep(t: number): number {
+  const u = Math.min(1, Math.max(0, t))
+  return u * u * (3 - 2 * u)
+}
+
+/**
+ * Orient so the principal symmetry axis points +Y (spin axis),
+ * then twist so a bond faces the camera (+Z).
+ */
 function illustrationQuaternion(bonds: number, lonePairs: number): THREE.Quaternion {
   const layout = domainLayout(bonds, lonePairs)
   const q = new THREE.Quaternion()
   if (layout.bonds.length === 0 && layout.lonePairs.length === 0) return q
 
-  const avg = (dirs: Vec3[]) => {
-    const a = new THREE.Vector3()
-    for (const d of dirs) a.add(new THREE.Vector3(d.x, d.y, d.z))
-    if (a.lengthSq() < 1e-8) return new THREE.Vector3(0, 1, 0)
-    return a.normalize()
-  }
+  const axis = principalAxis(bonds, lonePairs)
+  const up = new THREE.Vector3(axis.x, axis.y, axis.z).normalize()
+  q.setFromUnitVectors(up, new THREE.Vector3(0, 1, 0))
 
-  const upSource =
-    layout.lonePairs.length > 0 ? avg(layout.lonePairs) : avg(layout.bonds)
-  // Map upSource → +Y
-  q.setFromUnitVectors(upSource, new THREE.Vector3(0, 1, 0))
-
-  // Twist so the mean bond direction (after first rotation) faces +Z (toward camera).
-  if (layout.bonds.length > 0) {
-    const bondAvg = avg(layout.bonds).applyQuaternion(q)
-    const flat = new THREE.Vector3(bondAvg.x, 0, bondAvg.z)
-    if (flat.lengthSq() > 1e-6) {
-      flat.normalize()
-      const twist = new THREE.Quaternion().setFromUnitVectors(
-        flat,
-        new THREE.Vector3(0, 0, 1),
-      )
-      q.premultiply(twist)
-    }
+  const pick =
+    layout.bonds[0] ??
+    layout.lonePairs[0] ??
+    ({ x: 0, y: 0, z: 1 } as Vec3)
+  const facing = new THREE.Vector3(pick.x, pick.y, pick.z)
+    .applyQuaternion(q)
+  const flat = new THREE.Vector3(facing.x, 0, facing.z)
+  if (flat.lengthSq() > 1e-6) {
+    flat.normalize()
+    const twist = new THREE.Quaternion().setFromUnitVectors(
+      flat,
+      new THREE.Vector3(0, 0, 1),
+    )
+    q.premultiply(twist)
   }
 
   return q
@@ -102,6 +125,13 @@ export const MoleculeView = forwardRef<MoleculeViewHandle, Props>(
       () => ({ current: null as null | (() => void) }),
       [],
     )
+    const spinApi = useMemo(
+      () => ({
+        angle: 0,
+        homeAnim: null as HomeAnim | null,
+      }),
+      [],
+    )
 
     useImperativeHandle(ref, () => ({
       exportPng: () => exportApi.current?.() ?? null,
@@ -114,6 +144,7 @@ export const MoleculeView = forwardRef<MoleculeViewHandle, Props>(
     }
 
     const homePos = homeCameraPosition(steric)
+    const shapeKey = `${state.bonds}-${state.lonePairs}-${state.title}`
 
     return (
       <div
@@ -143,9 +174,9 @@ export const MoleculeView = forwardRef<MoleculeViewHandle, Props>(
             <ExportBridge api={exportApi} />
             <ControlsBridge
               api={controlsApi}
-              autoSpin={autoSpin}
+              spinApi={spinApi}
               steric={steric}
-              shapeKey={`${state.bonds}-${state.lonePairs}-${state.title}`}
+              shapeKey={shapeKey}
             />
             <color attach="background" args={['#0c2422']} />
             <ambientLight intensity={0.62} />
@@ -156,6 +187,8 @@ export const MoleculeView = forwardRef<MoleculeViewHandle, Props>(
               bonds={state.bonds}
               lonePairs={state.lonePairs}
               appearance={look}
+              autoSpin={autoSpin}
+              spinApi={spinApi}
             />
           </Canvas>
         </div>
@@ -196,12 +229,12 @@ function ExportBridge({
 
 function ControlsBridge({
   api,
-  autoSpin,
+  spinApi,
   steric,
   shapeKey,
 }: {
   api: { current: null | (() => void) }
-  autoSpin: boolean
+  spinApi: { angle: number; homeAnim: HomeAnim | null }
   steric: number
   shapeKey: string
 }) {
@@ -210,24 +243,66 @@ function ControlsBridge({
   const stericRef = useRef(steric)
   stericRef.current = steric
 
-  const goHome = () => {
+  const startHomeAnim = (instant: boolean) => {
     const controls = controlsRef.current
     if (!controls) return
-    camera.position.copy(homeCameraPosition(stericRef.current))
-    controls.target.set(0, 0.15, 0)
-    controls.update()
+    const toPos = homeCameraPosition(stericRef.current)
+    const toTarget = new THREE.Vector3(0, 0.15, 0)
+    // Unwrap spin angle toward 0 so the molecule eases to the textbook phase.
+    const fromSpin = spinApi.angle
+    const toSpin = Math.round(fromSpin / (Math.PI * 2)) * Math.PI * 2
+
+    if (instant) {
+      camera.position.copy(toPos)
+      controls.target.copy(toTarget)
+      spinApi.angle = toSpin
+      spinApi.homeAnim = null
+      controls.update()
+      return
+    }
+
+    spinApi.homeAnim = {
+      active: true,
+      start: performance.now(),
+      duration: HOME_DURATION_MS,
+      fromPos: camera.position.clone(),
+      toPos,
+      fromTarget: controls.target.clone(),
+      toTarget,
+      fromSpin,
+      toSpin,
+    }
   }
 
   useEffect(() => {
-    api.current = goHome
+    api.current = () => startHomeAnim(false)
     return () => {
       api.current = null
     }
   })
 
+  // New shape: settle immediately at home (no leftover spin from prior molecule).
   useEffect(() => {
-    goHome()
+    startHomeAnim(true)
   }, [shapeKey])
+
+  useFrame(() => {
+    const controls = controlsRef.current
+    const anim = spinApi.homeAnim
+    if (!controls || !anim?.active) return
+
+    const u = smoothstep((performance.now() - anim.start) / anim.duration)
+    camera.position.lerpVectors(anim.fromPos, anim.toPos, u)
+    controls.target.lerpVectors(anim.fromTarget, anim.toTarget, u)
+    spinApi.angle = anim.fromSpin + (anim.toSpin - anim.fromSpin) * u
+    controls.update()
+
+    if (u >= 1) {
+      anim.active = false
+      spinApi.homeAnim = null
+      spinApi.angle = anim.toSpin
+    }
+  })
 
   return (
     <OrbitControls
@@ -244,8 +319,7 @@ function ControlsBridge({
       maxDistance={11}
       minPolarAngle={0.22}
       maxPolarAngle={Math.PI - 0.22}
-      autoRotate={autoSpin}
-      autoRotateSpeed={1.25}
+      autoRotate={false}
       target={[0, 0.15, 0]}
     />
   )
@@ -255,10 +329,14 @@ function MoleculeModel({
   bonds,
   lonePairs,
   appearance,
+  autoSpin,
+  spinApi,
 }: {
   bonds: number
   lonePairs: number
   appearance: Appearance
+  autoSpin: boolean
+  spinApi: { angle: number; homeAnim: HomeAnim | null }
 }) {
   const layout = useMemo(
     () => domainLayout(bonds, lonePairs),
@@ -268,33 +346,47 @@ function MoleculeModel({
     () => illustrationQuaternion(bonds, lonePairs),
     [bonds, lonePairs],
   )
+  const spinGroup = useRef<THREE.Group>(null)
+
+  useFrame((_, delta) => {
+    if (autoSpin && !spinApi.homeAnim?.active) {
+      spinApi.angle += delta * SPIN_RAD_PER_SEC
+    }
+    if (spinGroup.current) {
+      spinGroup.current.rotation.y = spinApi.angle
+    }
+  })
 
   return (
+    // Outer: textbook pose with principal axis = +Y
     <group quaternion={orient}>
-      <mesh>
-        <sphereGeometry args={[appearance.central.radius, 48, 48]} />
-        <meshStandardMaterial
-          color={appearance.central.color}
-          roughness={0.38}
-          metalness={0.12}
-        />
-      </mesh>
+      {/* Inner: spins about principal axis (local Y) — frisbee / Cₙ turntable */}
+      <group ref={spinGroup}>
+        <mesh>
+          <sphereGeometry args={[appearance.central.radius, 48, 48]} />
+          <meshStandardMaterial
+            color={appearance.central.color}
+            roughness={0.38}
+            metalness={0.12}
+          />
+        </mesh>
 
-      {layout.bonds.map((dir, i) => (
-        <Bond
-          key={`b-${i}`}
-          dir={dir}
-          ligand={appearance.ligand}
-          centralRadius={appearance.central.radius}
-        />
-      ))}
-      {layout.lonePairs.map((dir, i) => (
-        <LonePair
-          key={`lp-${i}`}
-          dir={dir}
-          centralRadius={appearance.central.radius}
-        />
-      ))}
+        {layout.bonds.map((dir, i) => (
+          <Bond
+            key={`b-${i}`}
+            dir={dir}
+            ligand={appearance.ligand}
+            centralRadius={appearance.central.radius}
+          />
+        ))}
+        {layout.lonePairs.map((dir, i) => (
+          <LonePair
+            key={`lp-${i}`}
+            dir={dir}
+            centralRadius={appearance.central.radius}
+          />
+        ))}
+      </group>
     </group>
   )
 }
@@ -338,7 +430,6 @@ function Bond({
   )
 }
 
-/** Textbook balloon lobe with twin electron dots. */
 function LonePair({
   dir,
   centralRadius,
@@ -404,7 +495,6 @@ function makeTeardropGeometry(): THREE.BufferGeometry {
   for (let i = 0; i <= segments; i++) {
     const t = i / segments
     const y = t * LONE_LEN
-    // Classic lobe: pointed near nucleus, full mid-body, rounded tip
     const neck = Math.pow(t, 0.55)
     const envelope = Math.sin(Math.PI * Math.min(1, t * 1.02))
     const tipRound = 1 - Math.pow(Math.max(0, t - 0.72) / 0.28, 2) * 0.35

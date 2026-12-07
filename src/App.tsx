@@ -276,7 +276,7 @@ export default function App() {
                 checked={autoSpin}
                 onChange={(e) => setAutoSpin(e.target.checked)}
               />
-              <span>Spin on parent axis</span>
+              <span>Spin on symmetry axis</span>
             </label>
           </div>
 
