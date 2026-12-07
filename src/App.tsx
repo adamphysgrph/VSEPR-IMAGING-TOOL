@@ -36,24 +36,32 @@ export default function App() {
     setImportError(null)
   }, [])
 
+  const adjustDomains = (partial: Partial<MoleculeState>) => {
+    const presetTitles = new Set(PRESETS.map((p) => p.state.title))
+    patch({
+      ...partial,
+      ...(presetTitles.has(state.title) ? { title: 'Student model' } : {}),
+    })
+  }
+
   const addBond = () => {
     if (!canAddBond(state)) return
-    patch({ bonds: state.bonds + 1 })
+    adjustDomains({ bonds: state.bonds + 1 })
   }
 
   const removeBond = () => {
     if (state.bonds <= 0) return
-    patch({ bonds: state.bonds - 1 })
+    adjustDomains({ bonds: state.bonds - 1 })
   }
 
   const addLone = () => {
     if (!canAddLonePair(state)) return
-    patch({ lonePairs: state.lonePairs + 1 })
+    adjustDomains({ lonePairs: state.lonePairs + 1 })
   }
 
   const removeLone = () => {
     if (state.lonePairs <= 0) return
-    patch({ lonePairs: state.lonePairs - 1 })
+    adjustDomains({ lonePairs: state.lonePairs - 1 })
   }
 
   const exportPng = async () => {
