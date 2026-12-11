@@ -546,17 +546,26 @@ function Bond({
 
 function makeSimpleLobeGeometry(): THREE.BufferGeometry {
   const points: THREE.Vector2[] = []
-  const segments = 24
+  const segments = 32
+  const maxR = 0.32
+  const domeStart = 0.52
   for (let i = 0; i <= segments; i++) {
     const t = i / segments
     const y = t * LONE_LEN
-    // Rounded bulb: narrow at the nucleus, fat middle, soft rounded tip.
-    const envelope = Math.sin(Math.PI * t)
-    const roundTip = 1 - Math.pow(Math.max(0, t - 0.72) / 0.28, 1.6) * 0.15
-    const r = 0.29 * envelope * (0.55 + 0.45 * Math.sin(Math.PI * t)) * roundTip
-    points.push(new THREE.Vector2(Math.max(0.02, r), y))
+    let r: number
+    if (t <= domeStart) {
+      // Stretch out from a narrow neck into the balloon body.
+      const u = t / domeStart
+      const eased = u * u * (3 - 2 * u)
+      r = maxR * (0.22 + 0.78 * eased)
+    } else {
+      // Hemispherical dome — round tip, not pointed.
+      const u = (t - domeStart) / (1 - domeStart)
+      r = maxR * Math.sqrt(Math.max(0, 1 - u * u))
+    }
+    points.push(new THREE.Vector2(Math.max(0, r), y))
   }
-  const geo = new THREE.LatheGeometry(points, 28)
+  const geo = new THREE.LatheGeometry(points, 32)
   geo.computeVertexNormals()
   return geo
 }
