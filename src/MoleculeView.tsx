@@ -6,6 +6,7 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
+  useState,
   type RefObject,
 } from 'react'
 import * as THREE from 'three'
@@ -663,15 +664,19 @@ function BondAngleMark({
   index: number
   lonePairDirs: Vec3[]
 }) {
+  const { camera } = useThree()
+  const groupRef = useRef<THREE.Group>(null)
+  const planeNormalLocal = useRef(new THREE.Vector3(0, 0, 1))
+  const [show, setShow] = useState(true)
+
   const { curvePoints, labelPos, label } = useMemo(() => {
     const a = toVec3(arc.a).normalize()
     const b = toVec3(arc.b).normalize()
     const angle = a.angleTo(b) || Math.PI
 
-    // Short-arc midpoint = open wedge between the two bonds.
+    // Short-arc midpoint = open wedge between the two bonds (opposite LPs).
     let mid = a.clone().add(b)
     if (mid.lengthSq() < 1e-8) {
-      // 180°: put the semicircle opposite any lone pairs when possible.
       mid = new THREE.Vector3(0, 1, 0).cross(a)
       if (mid.lengthSq() < 1e-8) mid = new THREE.Vector3(0, 0, 1).cross(a)
       mid.normalize()
@@ -689,16 +694,15 @@ function BondAngleMark({
       axis = new THREE.Vector3().crossVectors(a, mid)
     }
     axis.normalize()
-    // Ensure we rotate a → b along the short arc through `mid`.
     const probe = a.clone().applyAxisAngle(axis, angle * 0.5).normalize()
     if (probe.dot(mid) < 0) axis.negate()
+    planeNormalLocal.current.copy(axis)
 
-    // Float in the open wedge (away from LP lobes / nucleus). Inset the
-    // sweep so endpoints don't sit on the bond rods.
-    const radius = ANGLE_ARC_RADIUS + (index % 3) * 0.05
-    const labelRadius = radius + 0.32
-    const t0 = 0.16
-    const t1 = 0.84
+    // Float in the open wedge; inset so the curve doesn't lie on bond rods.
+    const radius = ANGLE_ARC_RADIUS + (index % 3) * 0.04
+    const labelRadius = radius + 0.34
+    const t0 = 0.18
+    const t1 = 0.82
 
     const segments = Math.max(14, Math.ceil((angle / Math.PI) * 28))
     const curvePoints: THREE.Vector3[] = []
@@ -710,7 +714,6 @@ function BondAngleMark({
     }
 
     const labelPos = mid.clone().multiplyScalar(labelRadius)
-    // Tiny out-of-plane nudge so neighboring labels separate symmetrically.
     if (index > 0) {
       labelPos.addScaledVector(axis, ((index % 2) * 2 - 1) * 0.06)
     }
@@ -722,8 +725,24 @@ function BondAngleMark({
     }
   }, [arc.a, arc.b, arc.degrees, index, lonePairDirs])
 
+  // Hide edge-on arcs — they look glued to a bond and cause overlap clutter.
+  useFrame(() => {
+    const group = groupRef.current
+    if (!group) return
+    const worldNormal = planeNormalLocal.current
+      .clone()
+      .transformDirection(group.matrixWorld)
+      .normalize()
+    const view = camera.getWorldDirection(new THREE.Vector3())
+    const facing = Math.abs(worldNormal.dot(view))
+    const next = facing > 0.42
+    setShow((prev) => (prev === next ? prev : next))
+  })
+
+  if (!show) return null
+
   return (
-    <group>
+    <group ref={groupRef}>
       <Line
         points={curvePoints}
         color="#9fd9c8"
