@@ -45,6 +45,7 @@ type Props = {
 }
 
 const BOND_LEN = 1.55
+const LONE_LEN = 0.9
 const SPIN_RAD_PER_SEC = 0.85
 const HOME_DURATION_MS = 850
 const ANGLE_ARC_RADIUS = 0.72
@@ -71,11 +72,40 @@ type HomeAnim = {
   toSpin: number
 }
 
-/** Mild depth cue; principal axis stays clearly vertical on screen. */
-function homeCameraPosition(steric: number): THREE.Vector3 {
-  // Pull back a bit for skinny linear models so ligands aren't clipped.
-  const dist = 5.7 + Math.max(0, steric - 2) * 0.28
-  return new THREE.Vector3(0.1, 0.32, dist)
+/** Shape-aware home camera: axis stays upright, framing actually readable. */
+function homeCameraPosition(bonds: number, lonePairs: number): THREE.Vector3 {
+  const shape = classify(bonds, lonePairs).molecularGeometry
+  switch (shape) {
+    case 'Linear':
+      // Slight side angle so the 180° arc reads clearly.
+      return new THREE.Vector3(2.2, 0.5, 5.5)
+    case 'Trigonal planar':
+    case 'Square planar':
+      // Look down onto the horizontal plane (axis still vertical).
+      return new THREE.Vector3(0.35, 4.2, 3.8)
+    case 'Octahedral':
+      return new THREE.Vector3(2.4, 2.6, 4.6)
+    case 'Tetrahedral':
+      return new THREE.Vector3(1.95, 1.55, 5.3)
+    case 'Trigonal pyramidal':
+      return new THREE.Vector3(1.8, 1.45, 5.25)
+    case 'Bent':
+      // 3/4 view so both the V and the LP lobes read.
+      return new THREE.Vector3(1.9, 1.35, 4.8)
+    case 'Trigonal bipyramidal':
+      return new THREE.Vector3(2.3, 1.45, 5.0)
+    case 'Seesaw':
+      return new THREE.Vector3(2.1, 1.6, 4.9)
+    case 'T-shaped':
+      return new THREE.Vector3(1.9, 1.25, 4.9)
+    case 'Square pyramidal':
+      return new THREE.Vector3(1.7, 2.5, 4.6)
+    default: {
+      const steric = Math.max(2, bonds + lonePairs)
+      const dist = 5.4 + Math.max(0, steric - 2) * 0.28
+      return new THREE.Vector3(1.2, 1.1, dist)
+    }
+  }
 }
 
 function smoothstep(t: number): number {
@@ -87,12 +117,25 @@ function toVec3(v: Vec3): THREE.Vector3 {
   return new THREE.Vector3(v.x, v.y, v.z)
 }
 
+function twistAroundY(
+  q: THREE.Quaternion,
+  fromFlat: THREE.Vector3,
+  toFlat: THREE.Vector3,
+) {
+  if (fromFlat.lengthSq() < 1e-6 || toFlat.lengthSq() < 1e-6) return
+  const a = fromFlat.clone().normalize()
+  const b = toFlat.clone().normalize()
+  const twist = new THREE.Quaternion().setFromUnitVectors(a, b)
+  q.premultiply(twist)
+}
+
 /**
  * Orient so the highest-order symmetry axis is world +Y (vertical rod),
- * then twist so the structure faces the camera (bond plane when possible).
+ * then twist for a clean textbook home silhouette.
  */
 function illustrationQuaternion(bonds: number, lonePairs: number): THREE.Quaternion {
   const layout = domainLayout(bonds, lonePairs)
+  const shape = classify(bonds, lonePairs).molecularGeometry
   const q = new THREE.Quaternion()
   if (layout.bonds.length === 0 && layout.lonePairs.length === 0) return q
 
@@ -101,48 +144,69 @@ function illustrationQuaternion(bonds: number, lonePairs: number): THREE.Quatern
   if (up.lengthSq() < 1e-8) return q
   q.setFromUnitVectors(up, new THREE.Vector3(0, 1, 0))
 
-  // If two+ bonds span a plane with the axis, face that plane at the camera.
-  if (layout.bonds.length >= 2) {
+  const basals = layout.bonds
+    .map((bond) => ({
+      bond,
+      aligned: Math.abs(
+        bond.x * axis.x + bond.y * axis.y + bond.z * axis.z,
+      ),
+    }))
+    .filter((item) => item.aligned < 0.92)
+    .map((item) => item.bond)
+
+  // Face a bond-plane toward the camera (good for bent / T / seesaw).
+  const facePlane = () => {
+    if (layout.bonds.length < 2) return false
     const b0 = toVec3(layout.bonds[0]).applyQuaternion(q)
     const b1 = toVec3(layout.bonds[1]).applyQuaternion(q)
     const normal = new THREE.Vector3().crossVectors(b0, b1)
     normal.y = 0
-    if (normal.lengthSq() > 1e-6) {
-      normal.normalize()
-      // Prefer the normal that points toward +Z (camera side).
-      if (normal.z < 0) normal.negate()
-      const twist = new THREE.Quaternion().setFromUnitVectors(
-        normal,
-        new THREE.Vector3(0, 0, 1),
-      )
-      q.premultiply(twist)
-      return q
-    }
+    if (normal.lengthSq() < 1e-6) return false
+    if (normal.z < 0) normal.negate()
+    twistAroundY(q, normal, new THREE.Vector3(0, 0, 1))
+    return true
   }
 
-  // Fallback: twist a non-axial bond toward +Z.
-  let pick: Vec3 | null = null
-  for (const bond of layout.bonds) {
-    const aligned = Math.abs(
-      bond.x * axis.x + bond.y * axis.y + bond.z * axis.z,
-    )
-    if (aligned < 0.92) {
-      pick = bond
+  // Put a basal ligand toward the back so a face/gap opens toward camera.
+  const faceBasalGap = () => {
+    if (basals.length === 0) return false
+    const first = toVec3(basals[0]).applyQuaternion(q)
+    const flat = new THREE.Vector3(first.x, 0, first.z)
+    if (flat.lengthSq() < 1e-6) return false
+    // Ligand to the back (−Z) leaves the open face toward +Z.
+    twistAroundY(q, flat, new THREE.Vector3(0, 0, -1))
+    return true
+  }
+
+  switch (shape) {
+    case 'Linear':
       break
-    }
-  }
-  pick = pick ?? layout.bonds[0] ?? layout.lonePairs[0] ?? null
-  if (!pick) return q
-
-  const facing = toVec3(pick).applyQuaternion(q)
-  const flat = new THREE.Vector3(facing.x, 0, facing.z)
-  if (flat.lengthSq() > 1e-6) {
-    flat.normalize()
-    const twist = new THREE.Quaternion().setFromUnitVectors(
-      flat,
-      new THREE.Vector3(0, 0, 1),
-    )
-    q.premultiply(twist)
+    case 'Bent':
+    case 'T-shaped':
+    case 'Seesaw':
+      facePlane()
+      break
+    case 'Trigonal pyramidal':
+    case 'Tetrahedral':
+    case 'Square pyramidal':
+      faceBasalGap()
+      break
+    case 'Trigonal planar':
+    case 'Square planar':
+    case 'Trigonal bipyramidal':
+    case 'Octahedral':
+      // One equatorial ligand toward +X gives depth from an elevated camera.
+      if (basals.length > 0) {
+        const first = toVec3(basals[0]).applyQuaternion(q)
+        const flat = new THREE.Vector3(first.x, 0, first.z)
+        twistAroundY(q, flat, new THREE.Vector3(1, 0, 0))
+      } else if (!facePlane()) {
+        faceBasalGap()
+      }
+      break
+    default:
+      if (!facePlane()) faceBasalGap()
+      break
   }
 
   return q
@@ -154,7 +218,6 @@ export const MoleculeView = forwardRef<MoleculeViewHandle, Props>(
     ref,
   ) {
     const result = classify(state.bonds, state.lonePairs)
-    const steric = Math.max(2, state.bonds + state.lonePairs)
     const exportApi = useMemo(
       () => ({ current: null as null | (() => string | null) }),
       [],
@@ -181,7 +244,7 @@ export const MoleculeView = forwardRef<MoleculeViewHandle, Props>(
       ligand: GENERIC_LIGAND,
     }
 
-    const homePos = homeCameraPosition(steric)
+    const homePos = homeCameraPosition(state.bonds, state.lonePairs)
     const shapeKey = `${state.bonds}-${state.lonePairs}-${state.title}`
 
     return (
@@ -214,7 +277,8 @@ export const MoleculeView = forwardRef<MoleculeViewHandle, Props>(
             <ControlsBridge
               api={controlsApi}
               spinApi={spinApi}
-              steric={steric}
+              bonds={state.bonds}
+              lonePairs={state.lonePairs}
               shapeKey={shapeKey}
             />
             <color attach="background" args={['#0c2422']} />
@@ -269,23 +333,27 @@ function ExportBridge({
 function ControlsBridge({
   api,
   spinApi,
-  steric,
+  bonds,
+  lonePairs,
   shapeKey,
 }: {
   api: { current: null | (() => void) }
   spinApi: { angle: number; homeAnim: HomeAnim | null }
-  steric: number
+  bonds: number
+  lonePairs: number
   shapeKey: string
 }) {
   const { camera } = useThree()
   const controlsRef = useRef<TrackballHandle | null>(null)
-  const stericRef = useRef(steric)
-  stericRef.current = steric
+  const bondsRef = useRef(bonds)
+  const lonePairsRef = useRef(lonePairs)
+  bondsRef.current = bonds
+  lonePairsRef.current = lonePairs
 
   const startHomeAnim = (instant: boolean) => {
     const controls = controlsRef.current
     if (!controls) return
-    const toPos = homeCameraPosition(stericRef.current)
+    const toPos = homeCameraPosition(bondsRef.current, lonePairsRef.current)
     const toTarget = new THREE.Vector3(0, 0, 0)
     const fromSpin = spinApi.angle
     const toSpin = Math.round(fromSpin / (Math.PI * 2)) * Math.PI * 2
@@ -476,7 +544,24 @@ function Bond({
   )
 }
 
-/** Two simple electron dots — no teardrop lobe. */
+function makeSimpleLobeGeometry(): THREE.BufferGeometry {
+  const points: THREE.Vector2[] = []
+  const segments = 24
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments
+    const y = t * LONE_LEN
+    // Rounded bulb: narrow at the nucleus, fat middle, soft rounded tip.
+    const envelope = Math.sin(Math.PI * t)
+    const roundTip = 1 - Math.pow(Math.max(0, t - 0.72) / 0.28, 1.6) * 0.15
+    const r = 0.29 * envelope * (0.55 + 0.45 * Math.sin(Math.PI * t)) * roundTip
+    points.push(new THREE.Vector2(Math.max(0.02, r), y))
+  }
+  const geo = new THREE.LatheGeometry(points, 28)
+  geo.computeVertexNormals()
+  return geo
+}
+
+/** Simple lobe with the electron pair sitting inside. */
 function LonePair({
   dir,
   centralRadius,
@@ -484,37 +569,59 @@ function LonePair({
   dir: Vec3
   centralRadius: number
 }) {
-  const { left, right } = useMemo(() => {
+  const lobeGeo = useMemo(() => makeSimpleLobeGeometry(), [])
+  const { base, quat, left, right } = useMemo(() => {
     const n = toVec3(dir).normalize()
-    const centerPos = n.clone().multiplyScalar(centralRadius + 0.34)
+    const base = n.clone().multiplyScalar(centralRadius * 0.55)
+    const quat = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      n,
+    )
 
     let side = new THREE.Vector3(0, 1, 0).cross(n)
     if (side.lengthSq() < 1e-6) {
       side = new THREE.Vector3(1, 0, 0).cross(n)
     }
-    side.normalize().multiplyScalar(0.13)
+    side.normalize().multiplyScalar(0.1)
 
+    // Electron pair sits in the fat part of the lobe.
+    const pairCenter = n.clone().multiplyScalar(centralRadius * 0.55 + LONE_LEN * 0.62)
     return {
-      left: centerPos.clone().add(side),
-      right: centerPos.clone().sub(side),
+      base,
+      quat,
+      left: pairCenter.clone().add(side),
+      right: pairCenter.clone().sub(side),
     }
   }, [dir.x, dir.y, dir.z, centralRadius])
 
   return (
     <group>
+      <group position={base} quaternion={quat}>
+        <mesh geometry={lobeGeo}>
+          <meshStandardMaterial
+            color="#e8b45a"
+            transparent
+            opacity={0.38}
+            roughness={0.7}
+            metalness={0}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      </group>
       <mesh position={left}>
-        <sphereGeometry args={[0.11, 20, 20]} />
+        <sphereGeometry args={[0.085, 18, 18]} />
         <meshStandardMaterial
-          color="#f0c36a"
-          roughness={0.45}
+          color="#ffe29a"
+          roughness={0.4}
           metalness={0.05}
         />
       </mesh>
       <mesh position={right}>
-        <sphereGeometry args={[0.11, 20, 20]} />
+        <sphereGeometry args={[0.085, 18, 18]} />
         <meshStandardMaterial
-          color="#f0c36a"
-          roughness={0.45}
+          color="#ffe29a"
+          roughness={0.4}
           metalness={0.05}
         />
       </mesh>

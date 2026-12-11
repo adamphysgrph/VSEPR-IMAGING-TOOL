@@ -354,10 +354,20 @@ export function principalAxis(bonds: number, lonePairs: number): Vec3 {
       if (b.length >= 2) return norm(cross(b[0], b[1]))
       return v(0, 0, 1)
     case 'Bent': {
-      // C₂ = in-plane bond-angle bisector
+      // C₂ = bond-angle bisector; point it toward the lone-pair side so
+      // Home shows LPs on top and the V opening downward (textbook).
       if (b.length >= 2) {
         const bisector = norm(add(b[0], b[1]))
-        if (Math.hypot(bisector.x, bisector.y, bisector.z) > 0.2) return bisector
+        if (Math.hypot(bisector.x, bisector.y, bisector.z) > 0.2) {
+          if (lp.length > 0) {
+            return norm({
+              x: -bisector.x,
+              y: -bisector.y,
+              z: -bisector.z,
+            })
+          }
+          return bisector
+        }
       }
       if (lp.length >= 1) return norm(lp[0])
       return v(0, 1, 0)
