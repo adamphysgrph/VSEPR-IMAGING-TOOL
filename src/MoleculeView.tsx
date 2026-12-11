@@ -498,11 +498,81 @@ function MoleculeModel({
           />
         ))}
         {arcs.map((arc, i) => (
-          <BondAngleMark key={`ang-${i}`} arc={arc} />
+          <BondAngleMark
+            key={`ang-${i}`}
+            arc={arc}
+            lonePairDirs={layout.lonePairs}
+          />
         ))}
       </group>
     </group>
   )
+}
+
+/**
+ * Where the angle mark should bulge: in the open gap between lone-pair
+ * lobes (e.g. at 60° between two of three 120° LPs on XeF₂), or straight
+ * opposite a single lobe. Falls back to a stable default with no LPs.
+ */
+function arcBulgeDirection(
+  bondA: THREE.Vector3,
+  bondB: THREE.Vector3,
+  lonePairDirs: Vec3[],
+): THREE.Vector3 {
+  const axis = bondA.clone().sub(bondB)
+  if (axis.lengthSq() < 1e-8) axis.copy(bondA)
+  axis.normalize()
+
+  const projected: THREE.Vector3[] = []
+  for (const d of lonePairDirs) {
+    const v = toVec3(d)
+    v.addScaledVector(axis, -v.dot(axis))
+    if (v.lengthSq() > 1e-6) projected.push(v.normalize())
+  }
+
+  if (projected.length === 1) {
+    // Opposite a single lobe.
+    return projected[0].clone().negate()
+  }
+
+  if (projected.length >= 2) {
+    // Pick a basis in the equatorial plane and sort LPs by angle.
+    let ref = new THREE.Vector3(0, 1, 0).cross(axis)
+    if (ref.lengthSq() < 1e-6) ref = new THREE.Vector3(1, 0, 0).cross(axis)
+    ref.normalize()
+    const bitan = new THREE.Vector3().crossVectors(axis, ref).normalize()
+
+    const angled = projected.map((p) => ({
+      p,
+      ang: Math.atan2(p.dot(bitan), p.dot(ref)),
+    }))
+    angled.sort((x, y) => x.ang - y.ang)
+
+    // Widest gap between consecutive lobes (all 120° for XeF₂ → any gap;
+    // bisector sits at 60° from each of those two lobes).
+    let bestI = 0
+    let bestSpan = -1
+    for (let i = 0; i < angled.length; i++) {
+      const a0 = angled[i].ang
+      const a1 = angled[(i + 1) % angled.length].ang + (i + 1 === angled.length ? Math.PI * 2 : 0)
+      const span = a1 - a0
+      if (span > bestSpan) {
+        bestSpan = span
+        bestI = i
+      }
+    }
+    const midAng = angled[bestI].ang + bestSpan * 0.5
+    return ref
+      .clone()
+      .multiplyScalar(Math.cos(midAng))
+      .addScaledVector(bitan, Math.sin(midAng))
+      .normalize()
+  }
+
+  // No LPs: keep a readable default.
+  let fallback = new THREE.Vector3(0, 1, 0).cross(axis)
+  if (fallback.lengthSq() < 1e-6) fallback = new THREE.Vector3(0, 0, 1).cross(axis)
+  return fallback.normalize()
 }
 
 function Bond({
@@ -649,41 +719,56 @@ function formatAngleLabel(degrees: number): string {
   return `${Math.round(degrees)}°`
 }
 
-function BondAngleMark({ arc }: { arc: BondAngleArc }) {
+function BondAngleMark({
+  arc,
+  lonePairDirs,
+}: {
+  arc: BondAngleArc
+  lonePairDirs: Vec3[]
+}) {
   const { curvePoints, labelPos, label } = useMemo(() => {
     const a = toVec3(arc.a).normalize()
     const b = toVec3(arc.b).normalize()
+    const angle = a.angleTo(b) || Math.PI
+
+    // Mid of the mark: between the two bonds, or — for linear 180° with
+    // equatorial LPs — in the gap between two LP lobes (60° bisector when
+    // three LPs sit 120° apart), / opposite a single lobe.
+    let mid = a.clone().add(b)
+    if (mid.lengthSq() < 1e-6 || angle > Math.PI - 1e-3) {
+      mid = arcBulgeDirection(a, b, lonePairDirs)
+    } else {
+      mid.normalize()
+    }
+
     let axis = new THREE.Vector3().crossVectors(a, b)
     if (axis.lengthSq() < 1e-8) {
-      // Collinear / 180°: swing the semicircle through +Y in layout space so
-      // after principal-axis → world +Y the arc faces the home camera (+Z).
-      axis = new THREE.Vector3().crossVectors(a, new THREE.Vector3(0, 1, 0))
-      if (axis.lengthSq() < 1e-8) {
-        axis = new THREE.Vector3().crossVectors(a, new THREE.Vector3(0, 0, 1))
-      }
+      axis = new THREE.Vector3().crossVectors(a, mid)
     }
     axis.normalize()
+    const probe = a.clone().applyAxisAngle(axis, angle * 0.5).normalize()
+    if (probe.dot(mid) < 0) axis.negate()
 
-    const angle = a.angleTo(b) || Math.PI
     const segments = Math.max(16, Math.ceil((angle / Math.PI) * 32))
     const curvePoints: THREE.Vector3[] = []
     for (let i = 0; i <= segments; i++) {
       const t = i / segments
-      const p = a.clone().applyAxisAngle(axis, angle * t)
-      curvePoints.push(p.multiplyScalar(ANGLE_ARC_RADIUS))
+      curvePoints.push(
+        a
+          .clone()
+          .applyAxisAngle(axis, angle * t)
+          .multiplyScalar(ANGLE_ARC_RADIUS),
+      )
     }
 
-    const labelPos = a
-      .clone()
-      .applyAxisAngle(axis, angle * 0.5)
-      .multiplyScalar(ANGLE_ARC_RADIUS + 0.18)
+    const labelPos = mid.clone().multiplyScalar(ANGLE_ARC_RADIUS + 0.2)
 
     return {
       curvePoints,
       labelPos,
       label: formatAngleLabel(arc.degrees),
     }
-  }, [arc.a, arc.b, arc.degrees])
+  }, [arc.a, arc.b, arc.degrees, lonePairDirs])
 
   return (
     <group>
