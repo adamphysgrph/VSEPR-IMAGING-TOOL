@@ -48,7 +48,7 @@ const BOND_LEN = 1.55
 const LONE_LEN = 0.9
 const SPIN_RAD_PER_SEC = 0.85
 const HOME_DURATION_MS = 850
-const ANGLE_ARC_RADIUS = 0.88
+const ANGLE_ARC_RADIUS = 0.72
 const GENERIC_CENTRAL: AtomStyle = {
   element: '',
   color: '#2a3338',
@@ -498,11 +498,7 @@ function MoleculeModel({
           />
         ))}
         {arcs.map((arc, i) => (
-          <BondAngleMark
-            key={`ang-${i}`}
-            arc={arc}
-            lonePairDirs={layout.lonePairs}
-          />
+          <BondAngleMark key={`ang-${i}`} arc={arc} />
         ))}
       </group>
     </group>
@@ -653,72 +649,41 @@ function formatAngleLabel(degrees: number): string {
   return `${Math.round(degrees)}°`
 }
 
-/**
- * Draw the angle in the open wedge between the two bonds — i.e. between
- * those two “lobes”, or on the side opposite a lone-pair lobe — not through
- * a lone pair or on top of an atom.
- */
-function BondAngleMark({
-  arc,
-  lonePairDirs,
-}: {
-  arc: BondAngleArc
-  lonePairDirs: Vec3[]
-}) {
+function BondAngleMark({ arc }: { arc: BondAngleArc }) {
   const { curvePoints, labelPos, label } = useMemo(() => {
     const a = toVec3(arc.a).normalize()
     const b = toVec3(arc.b).normalize()
-    const angle = a.angleTo(b) || Math.PI
-
-    // Wedge center = gap between these two bond lobes (and opposite any
-    // single LP lobe sitting on the other side of the nucleus).
-    let mid = a.clone().add(b)
-    if (mid.lengthSq() < 1e-8) {
-      // 180°: put the semicircle opposite a lone-pair lobe when one exists.
-      mid = new THREE.Vector3(0, 1, 0).cross(a)
-      if (mid.lengthSq() < 1e-8) mid = new THREE.Vector3(0, 0, 1).cross(a)
-      mid.normalize()
-      if (lonePairDirs.length > 0) {
-        const lp = new THREE.Vector3()
-        for (const d of lonePairDirs) lp.add(toVec3(d))
-        if (lp.lengthSq() > 1e-8 && mid.dot(lp) > 0) mid.negate()
-      }
-    } else {
-      mid.normalize()
-    }
-
     let axis = new THREE.Vector3().crossVectors(a, b)
     if (axis.lengthSq() < 1e-8) {
-      axis = new THREE.Vector3().crossVectors(a, mid)
+      // Collinear / 180°: swing the semicircle through +Y in layout space so
+      // after principal-axis → world +Y the arc faces the home camera (+Z).
+      axis = new THREE.Vector3().crossVectors(a, new THREE.Vector3(0, 1, 0))
+      if (axis.lengthSq() < 1e-8) {
+        axis = new THREE.Vector3().crossVectors(a, new THREE.Vector3(0, 0, 1))
+      }
     }
     axis.normalize()
-    // Sweep a → b through that inter-lobe gap.
-    const probe = a.clone().applyAxisAngle(axis, angle * 0.5).normalize()
-    if (probe.dot(mid) < 0) axis.negate()
 
-    // Slightly inset so the curve sits in the gap, not on the bond rods.
-    const t0 = 0.12
-    const t1 = 0.88
+    const angle = a.angleTo(b) || Math.PI
     const segments = Math.max(16, Math.ceil((angle / Math.PI) * 32))
     const curvePoints: THREE.Vector3[] = []
     for (let i = 0; i <= segments; i++) {
-      const t = t0 + ((t1 - t0) * i) / segments
-      curvePoints.push(
-        a
-          .clone()
-          .applyAxisAngle(axis, angle * t)
-          .multiplyScalar(ANGLE_ARC_RADIUS),
-      )
+      const t = i / segments
+      const p = a.clone().applyAxisAngle(axis, angle * t)
+      curvePoints.push(p.multiplyScalar(ANGLE_ARC_RADIUS))
     }
 
-    const labelPos = mid.clone().multiplyScalar(ANGLE_ARC_RADIUS + 0.22)
+    const labelPos = a
+      .clone()
+      .applyAxisAngle(axis, angle * 0.5)
+      .multiplyScalar(ANGLE_ARC_RADIUS + 0.18)
 
     return {
       curvePoints,
       labelPos,
       label: formatAngleLabel(arc.degrees),
     }
-  }, [arc.a, arc.b, arc.degrees, lonePairDirs])
+  }, [arc.a, arc.b, arc.degrees])
 
   return (
     <group>
