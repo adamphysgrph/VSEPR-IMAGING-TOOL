@@ -6,7 +6,6 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
-  useState,
   type RefObject,
 } from 'react'
 import * as THREE from 'three'
@@ -49,7 +48,7 @@ const BOND_LEN = 1.55
 const LONE_LEN = 0.9
 const SPIN_RAD_PER_SEC = 0.85
 const HOME_DURATION_MS = 850
-const ANGLE_ARC_RADIUS = 0.95
+const ANGLE_ARC_RADIUS = 0.72
 const GENERIC_CENTRAL: AtomStyle = {
   element: '',
   color: '#2a3338',
@@ -499,12 +498,7 @@ function MoleculeModel({
           />
         ))}
         {arcs.map((arc, i) => (
-          <BondAngleMark
-            key={`ang-${i}`}
-            arc={arc}
-            index={i}
-            lonePairDirs={layout.lonePairs}
-          />
+          <BondAngleMark key={`ang-${i}`} arc={arc} />
         ))}
       </group>
     </group>
@@ -655,93 +649,44 @@ function formatAngleLabel(degrees: number): string {
   return `${Math.round(degrees)}°`
 }
 
-function BondAngleMark({
-  arc,
-  index,
-  lonePairDirs,
-}: {
-  arc: BondAngleArc
-  index: number
-  lonePairDirs: Vec3[]
-}) {
-  const { camera } = useThree()
-  const groupRef = useRef<THREE.Group>(null)
-  const planeNormalLocal = useRef(new THREE.Vector3(0, 0, 1))
-  const [show, setShow] = useState(true)
-
+function BondAngleMark({ arc }: { arc: BondAngleArc }) {
   const { curvePoints, labelPos, label } = useMemo(() => {
     const a = toVec3(arc.a).normalize()
     const b = toVec3(arc.b).normalize()
-    const angle = a.angleTo(b) || Math.PI
-
-    // Short-arc midpoint = open wedge between the two bonds (opposite LPs).
-    let mid = a.clone().add(b)
-    if (mid.lengthSq() < 1e-8) {
-      mid = new THREE.Vector3(0, 1, 0).cross(a)
-      if (mid.lengthSq() < 1e-8) mid = new THREE.Vector3(0, 0, 1).cross(a)
-      mid.normalize()
-      if (lonePairDirs.length > 0) {
-        const lp = new THREE.Vector3()
-        for (const d of lonePairDirs) lp.add(toVec3(d))
-        if (lp.lengthSq() > 1e-8 && mid.dot(lp) > 0) mid.negate()
-      }
-    } else {
-      mid.normalize()
-    }
-
     let axis = new THREE.Vector3().crossVectors(a, b)
     if (axis.lengthSq() < 1e-8) {
-      axis = new THREE.Vector3().crossVectors(a, mid)
+      // Collinear / 180°: swing the semicircle through +Y in layout space so
+      // after principal-axis → world +Y the arc faces the home camera (+Z).
+      axis = new THREE.Vector3().crossVectors(a, new THREE.Vector3(0, 1, 0))
+      if (axis.lengthSq() < 1e-8) {
+        axis = new THREE.Vector3().crossVectors(a, new THREE.Vector3(0, 0, 1))
+      }
     }
     axis.normalize()
-    const probe = a.clone().applyAxisAngle(axis, angle * 0.5).normalize()
-    if (probe.dot(mid) < 0) axis.negate()
-    planeNormalLocal.current.copy(axis)
 
-    // Float in the open wedge; inset so the curve doesn't lie on bond rods.
-    const radius = ANGLE_ARC_RADIUS + (index % 3) * 0.04
-    const labelRadius = radius + 0.34
-    const t0 = 0.18
-    const t1 = 0.82
-
-    const segments = Math.max(14, Math.ceil((angle / Math.PI) * 28))
+    const angle = a.angleTo(b) || Math.PI
+    const segments = Math.max(16, Math.ceil((angle / Math.PI) * 32))
     const curvePoints: THREE.Vector3[] = []
     for (let i = 0; i <= segments; i++) {
-      const t = t0 + ((t1 - t0) * i) / segments
-      curvePoints.push(
-        a.clone().applyAxisAngle(axis, angle * t).multiplyScalar(radius),
-      )
+      const t = i / segments
+      const p = a.clone().applyAxisAngle(axis, angle * t)
+      curvePoints.push(p.multiplyScalar(ANGLE_ARC_RADIUS))
     }
 
-    const labelPos = mid.clone().multiplyScalar(labelRadius)
-    if (index > 0) {
-      labelPos.addScaledVector(axis, ((index % 2) * 2 - 1) * 0.06)
-    }
+    const labelPos = a
+      .clone()
+      .applyAxisAngle(axis, angle * 0.5)
+      .multiplyScalar(ANGLE_ARC_RADIUS + 0.18)
 
     return {
       curvePoints,
       labelPos,
       label: formatAngleLabel(arc.degrees),
     }
-  }, [arc.a, arc.b, arc.degrees, index, lonePairDirs])
-
-  // Hide edge-on arcs — they look glued to a bond and cause overlap clutter.
-  // Keep the group mounted so matrixWorld stays available for the test.
-  useFrame(() => {
-    const group = groupRef.current
-    if (!group) return
-    const worldNormal = planeNormalLocal.current
-      .clone()
-      .transformDirection(group.matrixWorld)
-      .normalize()
-    const view = camera.getWorldDirection(new THREE.Vector3())
-    const facing = Math.abs(worldNormal.dot(view))
-    const next = facing > 0.38
-    setShow((prev) => (prev === next ? prev : next))
-  })
+  }, [arc.a, arc.b, arc.degrees])
 
   return (
-    <group ref={groupRef} visible={show}>
+    <group>
       <Line
         points={curvePoints}
         color="#9fd9c8"
@@ -751,7 +696,7 @@ function BondAngleMark({
       />
       <Billboard position={labelPos} follow>
         <Text
-          fontSize={0.15}
+          fontSize={0.16}
           color="#d8fff2"
           anchorX="center"
           anchorY="middle"
