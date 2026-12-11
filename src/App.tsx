@@ -500,9 +500,9 @@ export default function App() {
       </main>
 
       <footer className="foot">
-        Use Home view for the standard illustration angle. Spin turns the
-        camera around the molecule’s vertical axis. Examples color atoms by
-        element; Builder stays generic.
+        Home view stands the highest-order symmetry axis upright. Spin rotates
+        the molecule about that axis. Drag tumbles freely with no polar clip.
+        Examples color atoms by element; Builder stays generic.
       </footer>
     </div>
   )

@@ -1,5 +1,5 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { OrbitControls } from '@react-three/drei'
+import { Billboard, Line, Text, TrackballControls } from '@react-three/drei'
 import {
   forwardRef,
   useEffect,
@@ -11,17 +11,20 @@ import {
 import * as THREE from 'three'
 import type { AtomStyle } from './examples'
 import {
+  bondAngleArcs,
   classify,
   domainLayout,
   principalAxis,
+  type BondAngleArc,
   type MoleculeState,
   type Vec3,
 } from './vsepr'
 
-type OrbitControlsHandle = {
+type TrackballHandle = {
   target: THREE.Vector3
   enabled: boolean
   update: () => void
+  noPan?: boolean
 }
 
 export type MoleculeViewHandle = {
@@ -42,9 +45,9 @@ type Props = {
 }
 
 const BOND_LEN = 1.55
-const LONE_LEN = 1.15
 const SPIN_RAD_PER_SEC = 0.85
 const HOME_DURATION_MS = 850
+const ANGLE_ARC_RADIUS = 0.72
 const GENERIC_CENTRAL: AtomStyle = {
   element: '',
   color: '#2a3338',
@@ -68,9 +71,11 @@ type HomeAnim = {
   toSpin: number
 }
 
+/** Mild depth cue; principal axis stays clearly vertical on screen. */
 function homeCameraPosition(steric: number): THREE.Vector3 {
-  const dist = 4.2 + Math.max(0, steric - 2) * 0.38
-  return new THREE.Vector3(0.35, 1.55, dist)
+  // Pull back a bit for skinny linear models so ligands aren't clipped.
+  const dist = 5.7 + Math.max(0, steric - 2) * 0.28
+  return new THREE.Vector3(0.1, 0.32, dist)
 }
 
 function smoothstep(t: number): number {
@@ -78,9 +83,13 @@ function smoothstep(t: number): number {
   return u * u * (3 - 2 * u)
 }
 
+function toVec3(v: Vec3): THREE.Vector3 {
+  return new THREE.Vector3(v.x, v.y, v.z)
+}
+
 /**
- * Orient so the principal symmetry axis points +Y (spin axis),
- * then twist so a bond faces the camera (+Z).
+ * Orient so the highest-order symmetry axis is world +Y (vertical rod),
+ * then twist so the structure faces the camera (bond plane when possible).
  */
 function illustrationQuaternion(bonds: number, lonePairs: number): THREE.Quaternion {
   const layout = domainLayout(bonds, lonePairs)
@@ -88,15 +97,44 @@ function illustrationQuaternion(bonds: number, lonePairs: number): THREE.Quatern
   if (layout.bonds.length === 0 && layout.lonePairs.length === 0) return q
 
   const axis = principalAxis(bonds, lonePairs)
-  const up = new THREE.Vector3(axis.x, axis.y, axis.z).normalize()
+  const up = toVec3(axis).normalize()
+  if (up.lengthSq() < 1e-8) return q
   q.setFromUnitVectors(up, new THREE.Vector3(0, 1, 0))
 
-  const pick =
-    layout.bonds[0] ??
-    layout.lonePairs[0] ??
-    ({ x: 0, y: 0, z: 1 } as Vec3)
-  const facing = new THREE.Vector3(pick.x, pick.y, pick.z)
-    .applyQuaternion(q)
+  // If two+ bonds span a plane with the axis, face that plane at the camera.
+  if (layout.bonds.length >= 2) {
+    const b0 = toVec3(layout.bonds[0]).applyQuaternion(q)
+    const b1 = toVec3(layout.bonds[1]).applyQuaternion(q)
+    const normal = new THREE.Vector3().crossVectors(b0, b1)
+    normal.y = 0
+    if (normal.lengthSq() > 1e-6) {
+      normal.normalize()
+      // Prefer the normal that points toward +Z (camera side).
+      if (normal.z < 0) normal.negate()
+      const twist = new THREE.Quaternion().setFromUnitVectors(
+        normal,
+        new THREE.Vector3(0, 0, 1),
+      )
+      q.premultiply(twist)
+      return q
+    }
+  }
+
+  // Fallback: twist a non-axial bond toward +Z.
+  let pick: Vec3 | null = null
+  for (const bond of layout.bonds) {
+    const aligned = Math.abs(
+      bond.x * axis.x + bond.y * axis.y + bond.z * axis.z,
+    )
+    if (aligned < 0.92) {
+      pick = bond
+      break
+    }
+  }
+  pick = pick ?? layout.bonds[0] ?? layout.lonePairs[0] ?? null
+  if (!pick) return q
+
+  const facing = toVec3(pick).applyQuaternion(q)
   const flat = new THREE.Vector3(facing.x, 0, facing.z)
   if (flat.lengthSq() > 1e-6) {
     flat.normalize()
@@ -160,6 +198,7 @@ export const MoleculeView = forwardRef<MoleculeViewHandle, Props>(
               fov: 38,
               near: 0.1,
               far: 60,
+              up: [0, 1, 0],
             }}
             gl={{
               antialias: true,
@@ -198,7 +237,7 @@ export const MoleculeView = forwardRef<MoleculeViewHandle, Props>(
             {result.valid ? result.molecularGeometry : 'Build a valid model'}
           </span>
           <span className="caption-hint">
-            Drag to orbit · right-drag to pan · scroll to zoom
+            Drag freely to tumble · right-drag to pan · scroll to zoom
           </span>
         </div>
       </div>
@@ -239,7 +278,7 @@ function ControlsBridge({
   shapeKey: string
 }) {
   const { camera } = useThree()
-  const controlsRef = useRef<OrbitControlsHandle | null>(null)
+  const controlsRef = useRef<TrackballHandle | null>(null)
   const stericRef = useRef(steric)
   stericRef.current = steric
 
@@ -247,13 +286,13 @@ function ControlsBridge({
     const controls = controlsRef.current
     if (!controls) return
     const toPos = homeCameraPosition(stericRef.current)
-    const toTarget = new THREE.Vector3(0, 0.15, 0)
-    // Unwrap spin angle toward 0 so the molecule eases to the textbook phase.
+    const toTarget = new THREE.Vector3(0, 0, 0)
     const fromSpin = spinApi.angle
     const toSpin = Math.round(fromSpin / (Math.PI * 2)) * Math.PI * 2
 
     if (instant) {
       camera.position.copy(toPos)
+      camera.up.set(0, 1, 0)
       controls.target.copy(toTarget)
       spinApi.angle = toSpin
       spinApi.homeAnim = null
@@ -281,18 +320,20 @@ function ControlsBridge({
     }
   })
 
-  // New shape: settle immediately at home (no leftover spin from prior molecule).
   useEffect(() => {
     startHomeAnim(true)
   }, [shapeKey])
 
   useFrame(() => {
     const controls = controlsRef.current
+    if (!controls) return
     const anim = spinApi.homeAnim
-    if (!controls || !anim?.active) return
+    controls.enabled = !anim?.active
+    if (!anim?.active) return
 
     const u = smoothstep((performance.now() - anim.start) / anim.duration)
     camera.position.lerpVectors(anim.fromPos, anim.toPos, u)
+    camera.up.set(0, 1, 0)
     controls.target.lerpVectors(anim.fromTarget, anim.toTarget, u)
     spinApi.angle = anim.fromSpin + (anim.toSpin - anim.fromSpin) * u
     controls.update()
@@ -301,26 +342,23 @@ function ControlsBridge({
       anim.active = false
       spinApi.homeAnim = null
       spinApi.angle = anim.toSpin
+      controls.enabled = true
     }
   })
 
   return (
-    <OrbitControls
+    <TrackballControls
       ref={controlsRef as never}
       makeDefault
-      enableDamping
-      dampingFactor={0.14}
-      rotateSpeed={0.48}
-      zoomSpeed={0.8}
-      panSpeed={0.4}
-      enablePan
-      screenSpacePanning
-      minDistance={2.6}
-      maxDistance={11}
-      minPolarAngle={0.22}
-      maxPolarAngle={Math.PI - 0.22}
-      autoRotate={false}
-      target={[0, 0.15, 0]}
+      rotateSpeed={6.5}
+      zoomSpeed={1.15}
+      panSpeed={0.7}
+      staticMoving={false}
+      dynamicDampingFactor={0.12}
+      minDistance={2.4}
+      maxDistance={12}
+      noPan={false}
+      target={[0, 0, 0]}
     />
   )
 }
@@ -342,6 +380,10 @@ function MoleculeModel({
     () => domainLayout(bonds, lonePairs),
     [bonds, lonePairs],
   )
+  const arcs = useMemo(
+    () => bondAngleArcs(bonds, lonePairs),
+    [bonds, lonePairs],
+  )
   const orient = useMemo(
     () => illustrationQuaternion(bonds, lonePairs),
     [bonds, lonePairs],
@@ -353,15 +395,16 @@ function MoleculeModel({
       spinApi.angle += delta * SPIN_RAD_PER_SEC
     }
     if (spinGroup.current) {
-      spinGroup.current.rotation.y = spinApi.angle
+      // Local Y == principal axis after outer orientation.
+      spinGroup.current.rotation.set(0, spinApi.angle, 0)
     }
   })
 
   return (
-    // Outer: textbook pose with principal axis = +Y
-    <group quaternion={orient}>
-      {/* Inner: spins about principal axis (local Y) — frisbee / Cₙ turntable */}
-      <group ref={spinGroup}>
+    // Spin MUST wrap orientation: rotate about world +Y after the principal
+    // axis has been mapped to +Y. (Inner spin + outer orient spins the wrong axis.)
+    <group ref={spinGroup}>
+      <group quaternion={orient}>
         <mesh>
           <sphereGeometry args={[appearance.central.radius, 48, 48]} />
           <meshStandardMaterial
@@ -386,6 +429,9 @@ function MoleculeModel({
             centralRadius={appearance.central.radius}
           />
         ))}
+        {arcs.map((arc, i) => (
+          <BondAngleMark key={`ang-${i}`} arc={arc} />
+        ))}
       </group>
     </group>
   )
@@ -401,7 +447,7 @@ function Bond({
   centralRadius: number
 }) {
   const end = useMemo(
-    () => new THREE.Vector3(dir.x, dir.y, dir.z).multiplyScalar(BOND_LEN),
+    () => toVec3(dir).multiplyScalar(BOND_LEN),
     [dir.x, dir.y, dir.z],
   )
   const mid = useMemo(() => end.clone().multiplyScalar(0.5), [end])
@@ -430,6 +476,7 @@ function Bond({
   )
 }
 
+/** Two simple electron dots — no teardrop lobe. */
 function LonePair({
   dir,
   centralRadius,
@@ -437,73 +484,114 @@ function LonePair({
   dir: Vec3
   centralRadius: number
 }) {
-  const lobeGeo = useMemo(() => makeTeardropGeometry(), [])
-  const base = useMemo(() => {
-    const n = new THREE.Vector3(dir.x, dir.y, dir.z).normalize()
-    return n.multiplyScalar(centralRadius * 0.42)
+  const { left, right } = useMemo(() => {
+    const n = toVec3(dir).normalize()
+    const centerPos = n.clone().multiplyScalar(centralRadius + 0.34)
+
+    let side = new THREE.Vector3(0, 1, 0).cross(n)
+    if (side.lengthSq() < 1e-6) {
+      side = new THREE.Vector3(1, 0, 0).cross(n)
+    }
+    side.normalize().multiplyScalar(0.13)
+
+    return {
+      left: centerPos.clone().add(side),
+      right: centerPos.clone().sub(side),
+    }
   }, [dir.x, dir.y, dir.z, centralRadius])
-  const quat = useMemo(() => {
-    const q = new THREE.Quaternion()
-    q.setFromUnitVectors(
-      new THREE.Vector3(0, 1, 0),
-      new THREE.Vector3(dir.x, dir.y, dir.z).normalize(),
-    )
-    return q
-  }, [dir.x, dir.y, dir.z])
 
   return (
-    <group position={base} quaternion={quat}>
-      <mesh position={[0, 0.02, 0]} geometry={lobeGeo}>
-        <meshPhysicalMaterial
-          color="#f2b45a"
-          transparent
-          opacity={0.82}
-          roughness={0.28}
-          metalness={0}
-          transmission={0.08}
-          thickness={0.5}
-          clearcoat={0.35}
-          depthWrite={false}
-          side={THREE.DoubleSide}
+    <group>
+      <mesh position={left}>
+        <sphereGeometry args={[0.11, 20, 20]} />
+        <meshStandardMaterial
+          color="#f0c36a"
+          roughness={0.45}
+          metalness={0.05}
         />
       </mesh>
-      <mesh position={[0.12, LONE_LEN * 0.88, 0.03]}>
-        <sphereGeometry args={[0.08, 18, 18]} />
+      <mesh position={right}>
+        <sphereGeometry args={[0.11, 20, 20]} />
         <meshStandardMaterial
-          color="#fff6d6"
-          emissive="#e8a54b"
-          emissiveIntensity={0.4}
-          roughness={0.25}
-        />
-      </mesh>
-      <mesh position={[-0.12, LONE_LEN * 0.88, -0.03]}>
-        <sphereGeometry args={[0.08, 18, 18]} />
-        <meshStandardMaterial
-          color="#fff6d6"
-          emissive="#e8a54b"
-          emissiveIntensity={0.4}
-          roughness={0.25}
+          color="#f0c36a"
+          roughness={0.45}
+          metalness={0.05}
         />
       </mesh>
     </group>
   )
 }
 
-function makeTeardropGeometry(): THREE.BufferGeometry {
-  const points: THREE.Vector2[] = []
-  const segments = 32
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments
-    const y = t * LONE_LEN
-    const neck = Math.pow(t, 0.55)
-    const envelope = Math.sin(Math.PI * Math.min(1, t * 1.02))
-    const tipRound = 1 - Math.pow(Math.max(0, t - 0.72) / 0.28, 2) * 0.35
-    const r = 0.42 * neck * envelope * tipRound
-    points.push(new THREE.Vector2(Math.max(0.012, r), y))
-  }
-  const geo = new THREE.LatheGeometry(points, 32)
-  geo.computeVertexNormals()
-  return geo
+function formatAngleLabel(degrees: number): string {
+  if (Math.abs(degrees - 109.471) < 0.4) return '109.5°'
+  if (Math.abs(degrees - 104.5) < 1.2) return '~104.5°'
+  if (Math.abs(degrees - 107) < 1.2) return '~107°'
+  if (Math.abs(degrees - 120) < 0.6) return '120°'
+  if (Math.abs(degrees - 90) < 0.6) return '90°'
+  if (Math.abs(degrees - 180) < 0.6) return '180°'
+  if (degrees > 115 && degrees < 122) return '~120°'
+  return `${Math.round(degrees)}°`
+}
+
+function BondAngleMark({ arc }: { arc: BondAngleArc }) {
+  const { curvePoints, labelPos, label } = useMemo(() => {
+    const a = toVec3(arc.a).normalize()
+    const b = toVec3(arc.b).normalize()
+    let axis = new THREE.Vector3().crossVectors(a, b)
+    if (axis.lengthSq() < 1e-8) {
+      // Collinear / 180°: swing the semicircle through +Y in layout space so
+      // after principal-axis → world +Y the arc faces the home camera (+Z).
+      axis = new THREE.Vector3().crossVectors(a, new THREE.Vector3(0, 1, 0))
+      if (axis.lengthSq() < 1e-8) {
+        axis = new THREE.Vector3().crossVectors(a, new THREE.Vector3(0, 0, 1))
+      }
+    }
+    axis.normalize()
+
+    const angle = a.angleTo(b) || Math.PI
+    const segments = Math.max(16, Math.ceil((angle / Math.PI) * 32))
+    const curvePoints: THREE.Vector3[] = []
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments
+      const p = a.clone().applyAxisAngle(axis, angle * t)
+      curvePoints.push(p.multiplyScalar(ANGLE_ARC_RADIUS))
+    }
+
+    const labelPos = a
+      .clone()
+      .applyAxisAngle(axis, angle * 0.5)
+      .multiplyScalar(ANGLE_ARC_RADIUS + 0.18)
+
+    return {
+      curvePoints,
+      labelPos,
+      label: formatAngleLabel(arc.degrees),
+    }
+  }, [arc.a, arc.b, arc.degrees])
+
+  return (
+    <group>
+      <Line
+        points={curvePoints}
+        color="#9fd9c8"
+        lineWidth={2}
+        transparent
+        opacity={0.92}
+      />
+      <Billboard position={labelPos} follow>
+        <Text
+          fontSize={0.16}
+          color="#d8fff2"
+          anchorX="center"
+          anchorY="middle"
+          outlineWidth={0.012}
+          outlineColor="#06201c"
+        >
+          {label}
+        </Text>
+      </Billboard>
+    </group>
+  )
 }
 
 export type MoleculeViewRef = RefObject<MoleculeViewHandle | null>

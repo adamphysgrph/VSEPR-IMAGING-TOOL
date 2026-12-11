@@ -426,8 +426,8 @@ input {
 
 .molecule-canvas-wrap {
   width: 100%;
-  height: min(62vh, 520px);
-  min-height: 340px;
+  height: min(66vh, 560px);
+  min-height: 360px;
   cursor: grab;
   touch-action: none;
 }

@@ -201,11 +201,123 @@ export function domainLayout(
   // Lone pairs consume preferred slots first; bonds take the rest.
   const loneDirs = slots.slice(0, lonePairs)
   const bondDirs = slots.slice(lonePairs, lonePairs + bonds)
-  return { bonds: bondDirs, lonePairs: loneDirs }
+  return adjustBondAnglesForLonePairs(
+    { bonds: bondDirs, lonePairs: loneDirs },
+    bonds,
+    lonePairs,
+  )
+}
+
+/** Nudge bonds to textbook angles when lone pairs compress the shape. */
+function adjustBondAnglesForLonePairs(
+  layout: { bonds: Vec3[]; lonePairs: Vec3[] },
+  bonds: number,
+  lonePairs: number,
+): { bonds: Vec3[]; lonePairs: Vec3[] } {
+  const shape = classify(bonds, lonePairs).molecularGeometry
+  if (
+    shape === 'Bent' &&
+    layout.bonds.length === 2 &&
+    lonePairs === 2
+  ) {
+    return {
+      ...layout,
+      bonds: setPairAngle(layout.bonds[0], layout.bonds[1], 104.5),
+    }
+  }
+  if (
+    shape === 'Bent' &&
+    layout.bonds.length === 2 &&
+    lonePairs === 1
+  ) {
+    return {
+      ...layout,
+      bonds: setPairAngle(layout.bonds[0], layout.bonds[1], 119),
+    }
+  }
+  if (
+    shape === 'Trigonal pyramidal' &&
+    layout.bonds.length === 3 &&
+    layout.lonePairs[0]
+  ) {
+    return {
+      ...layout,
+      bonds: setPyramidBondAngle(layout.bonds, layout.lonePairs[0], 107),
+    }
+  }
+  return layout
+}
+
+function setPairAngle(a: Vec3, b: Vec3, degrees: number): [Vec3, Vec3] {
+  const A = norm(a)
+  const B = norm(b)
+  const bisector = norm(add(A, B))
+  let plane = cross(A, B)
+  if (Math.hypot(plane.x, plane.y, plane.z) < 1e-6) {
+    plane = cross(A, v(0, 1, 0))
+    if (Math.hypot(plane.x, plane.y, plane.z) < 1e-6) plane = cross(A, v(1, 0, 0))
+  }
+  plane = norm(plane)
+  const perp = norm(cross(plane, bisector))
+  const half = ((degrees / 2) * Math.PI) / 180
+  const left = norm({
+    x: bisector.x * Math.cos(half) + perp.x * Math.sin(half),
+    y: bisector.y * Math.cos(half) + perp.y * Math.sin(half),
+    z: bisector.z * Math.cos(half) + perp.z * Math.sin(half),
+  })
+  const right = norm({
+    x: bisector.x * Math.cos(half) - perp.x * Math.sin(half),
+    y: bisector.y * Math.cos(half) - perp.y * Math.sin(half),
+    z: bisector.z * Math.cos(half) - perp.z * Math.sin(half),
+  })
+  return [left, right]
+}
+
+function setPyramidBondAngle(
+  bonds: Vec3[],
+  apex: Vec3,
+  degrees: number,
+): Vec3[] {
+  if (bonds.length < 3) return bonds
+  const axis = norm(apex)
+  // Place bonds evenly around axis with the given mutual angle.
+  // cos(α) = cos²(θ) + sin²(θ)cos(120°) = 1.5 cos²(θ) - 0.5
+  // => cos²(θ) = (2cos(α)+1)/3 ; θ = angle from -axis to each bond.
+  const cosA = Math.cos((degrees * Math.PI) / 180)
+  const cosTheta = Math.sqrt(Math.max(0, (2 * cosA + 1) / 3))
+  const sinTheta = Math.sqrt(Math.max(0, 1 - cosTheta * cosTheta))
+
+  let ref = cross(axis, v(0, 1, 0))
+  if (Math.hypot(ref.x, ref.y, ref.z) < 1e-6) ref = cross(axis, v(1, 0, 0))
+  ref = norm(ref)
+  const bitangent = norm(cross(axis, ref))
+
+  // Bonds point opposite the apex (lone pair), hence -cosTheta.
+  return [0, 1, 2].map((i) => {
+    const ang = (i * 2 * Math.PI) / 3
+    const radial = {
+      x: ref.x * Math.cos(ang) + bitangent.x * Math.sin(ang),
+      y: ref.y * Math.cos(ang) + bitangent.y * Math.sin(ang),
+      z: ref.z * Math.cos(ang) + bitangent.z * Math.sin(ang),
+    }
+    return norm({
+      x: axis.x * -cosTheta + radial.x * sinTheta,
+      y: axis.y * -cosTheta + radial.y * sinTheta,
+      z: axis.z * -cosTheta + radial.z * sinTheta,
+    })
+  })
 }
 
 function add(a: Vec3, b: Vec3): Vec3 {
   return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+
+function sub(a: Vec3, b: Vec3): Vec3 {
+  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
+}
+
+function dot(a: Vec3, b: Vec3): number {
+  return a.x * b.x + a.y * b.y + a.z * b.z
 }
 
 function cross(a: Vec3, b: Vec3): Vec3 {
@@ -216,9 +328,14 @@ function cross(a: Vec3, b: Vec3): Vec3 {
   }
 }
 
+function angleDeg(a: Vec3, b: Vec3): number {
+  const c = Math.min(1, Math.max(-1, dot(norm(a), norm(b))))
+  return (Math.acos(c) * 180) / Math.PI
+}
+
 /**
- * Principal symmetry axis for spinning (Cₙ / C∞).
- * Returned in the same frame as domainLayout directions.
+ * Highest-order rotation axis (Cₙ / C∞) in the same frame as domainLayout.
+ * Home view maps this axis to world +Y so spin looks like a vertical rod.
  */
 export function principalAxis(bonds: number, lonePairs: number): Vec3 {
   const layout = domainLayout(bonds, lonePairs)
@@ -230,14 +347,14 @@ export function principalAxis(bonds: number, lonePairs: number): Vec3 {
 
   switch (shape) {
     case 'Linear':
-      // C∞ along the bond axis
+      // C∞ along the molecular axis
       return b[0] ? norm(b[0]) : v(1, 0, 0)
     case 'Trigonal planar':
-      // C₃ = normal to the plane (frisbee axis)
+      // C₃ ⊥ plane
       if (b.length >= 2) return norm(cross(b[0], b[1]))
       return v(0, 0, 1)
     case 'Bent': {
-      // C₂ along the in-plane bond bisector
+      // C₂ = in-plane bond-angle bisector
       if (b.length >= 2) {
         const bisector = norm(add(b[0], b[1]))
         if (Math.hypot(bisector.x, bisector.y, bisector.z) > 0.2) return bisector
@@ -246,30 +363,31 @@ export function principalAxis(bonds: number, lonePairs: number): Vec3 {
       return v(0, 1, 0)
     }
     case 'Tetrahedral':
-      // Spin about a C₃ (through one ligand)
+      // C₃ through one ligand (ligand sits on the spin pole)
       return b[0] ? norm(b[0]) : v(0, 1, 0)
     case 'Trigonal pyramidal':
-      // C₃ through the lone pair
+      // C₃ through the lone pair (apex)
       return lp[0] ? norm(lp[0]) : v(0, 1, 0)
-    case 'Trigonal bipyramidal':
-      // C₃ = axial axis (last two slots when no LPs)
-      if (b.length >= 5) return norm(add(b[3], { x: -b[4].x, y: -b[4].y, z: -b[4].z }))
-      if (b.length >= 2) return norm(b[b.length - 1])
-      return v(0, 0, 1)
+    case 'Trigonal bipyramidal': {
+      // C₃ = axial axis
+      if (b.length >= 5) return norm(sub(b[3], b[4]))
+      // With lone pairs removed from ends, last bond is still axial-ish
+      return b[b.length - 1] ? norm(b[b.length - 1]) : v(0, 0, 1)
+    }
     case 'Seesaw':
-      // Axis through the equatorial lone pair
+      // C₂ through the equatorial lone pair
       return lp[0] ? norm(lp[0]) : v(0, 1, 0)
     case 'T-shaped':
-      // C₂ along the unique equatorial stem (first bond after LPs)
+      // C₂ along the unique equatorial stem
       return b[0] ? norm(b[0]) : v(1, 0, 0)
     case 'Octahedral':
-      // C₄ along one bond pair
+      // C₄ along a ligand axis
       return b[0] ? norm(b[0]) : v(0, 0, 1)
     case 'Square pyramidal':
-      // C₄ through the lone pair / apex
+      // C₄ through the apical lone pair
       return lp[0] ? norm(lp[0]) : v(0, 1, 0)
     case 'Square planar':
-      // C₄ = normal to the plane (along the lone pairs)
+      // C₄ ⊥ plane (along opposite lone pairs)
       return lp[0] ? norm(lp[0]) : v(0, 0, 1)
     default: {
       if (lp.length > 0) return norm(lp[0])
@@ -280,6 +398,52 @@ export function principalAxis(bonds: number, lonePairs: number): Vec3 {
       return b[0] ? norm(b[0]) : v(0, 1, 0)
     }
   }
+}
+
+export type BondAngleArc = {
+  a: Vec3
+  b: Vec3
+  degrees: number
+}
+
+/**
+ * Bond–bond angle arcs to draw in 3D (deduped teaching angles).
+ * Skips opposite (~180°) ligands when there are more than two bonds.
+ */
+export function bondAngleArcs(
+  bonds: number,
+  lonePairs: number,
+): BondAngleArc[] {
+  const { bonds: dirs } = domainLayout(bonds, lonePairs)
+  if (dirs.length < 2) return []
+
+  const pairs: BondAngleArc[] = []
+  for (let i = 0; i < dirs.length; i++) {
+    for (let j = i + 1; j < dirs.length; j++) {
+      const degrees = angleDeg(dirs[i], dirs[j])
+      if (degrees < 5) continue
+      // Opposite ligands clutter octahedral / TBP; keep 180° only for true linear.
+      if (degrees > 175 && dirs.length > 2) continue
+      pairs.push({ a: dirs[i], b: dirs[j], degrees })
+    }
+  }
+
+  const buckets = new Map<string, BondAngleArc[]>()
+  for (const pair of pairs) {
+    const key = (Math.round(pair.degrees * 2) / 2).toFixed(1)
+    const list = buckets.get(key) ?? []
+    list.push(pair)
+    buckets.set(key, list)
+  }
+
+  const perBucket = dirs.length <= 3 ? 99 : 2
+  const out: BondAngleArc[] = []
+  for (const list of buckets.values()) {
+    out.push(...list.slice(0, perBucket))
+  }
+  // Prefer smaller / more distinctive angles first, then cap for clarity.
+  out.sort((x, y) => x.degrees - y.degrees)
+  return out.slice(0, 8)
 }
 
 function evenlyOnSphere(n: number): Vec3[] {
