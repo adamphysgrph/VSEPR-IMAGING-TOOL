@@ -726,6 +726,7 @@ function BondAngleMark({
   }, [arc.a, arc.b, arc.degrees, index, lonePairDirs])
 
   // Hide edge-on arcs — they look glued to a bond and cause overlap clutter.
+  // Keep the group mounted so matrixWorld stays available for the test.
   useFrame(() => {
     const group = groupRef.current
     if (!group) return
@@ -735,14 +736,12 @@ function BondAngleMark({
       .normalize()
     const view = camera.getWorldDirection(new THREE.Vector3())
     const facing = Math.abs(worldNormal.dot(view))
-    const next = facing > 0.42
+    const next = facing > 0.38
     setShow((prev) => (prev === next ? prev : next))
   })
 
-  if (!show) return null
-
   return (
-    <group ref={groupRef}>
+    <group ref={groupRef} visible={show}>
       <Line
         points={curvePoints}
         color="#9fd9c8"
