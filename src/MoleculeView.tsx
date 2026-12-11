@@ -48,7 +48,7 @@ const BOND_LEN = 1.55
 const LONE_LEN = 0.9
 const SPIN_RAD_PER_SEC = 0.85
 const HOME_DURATION_MS = 850
-const ANGLE_ARC_RADIUS = 1.12
+const ANGLE_ARC_RADIUS = 0.95
 const GENERIC_CENTRAL: AtomStyle = {
   element: '',
   color: '#2a3338',
@@ -693,15 +693,17 @@ function BondAngleMark({
     const probe = a.clone().applyAxisAngle(axis, angle * 0.5).normalize()
     if (probe.dot(mid) < 0) axis.negate()
 
-    // Out between the ligands (clear of nucleus + LP lobes); light stagger
-    // keeps equal-angle labels from stacking on top of each other.
-    const radius = ANGLE_ARC_RADIUS + (index % 3) * 0.06
-    const labelRadius = radius + 0.28
+    // Float in the open wedge (away from LP lobes / nucleus). Inset the
+    // sweep so endpoints don't sit on the bond rods.
+    const radius = ANGLE_ARC_RADIUS + (index % 3) * 0.05
+    const labelRadius = radius + 0.32
+    const t0 = 0.16
+    const t1 = 0.84
 
-    const segments = Math.max(16, Math.ceil((angle / Math.PI) * 32))
+    const segments = Math.max(14, Math.ceil((angle / Math.PI) * 28))
     const curvePoints: THREE.Vector3[] = []
     for (let i = 0; i <= segments; i++) {
-      const t = i / segments
+      const t = t0 + ((t1 - t0) * i) / segments
       curvePoints.push(
         a.clone().applyAxisAngle(axis, angle * t).multiplyScalar(radius),
       )
@@ -710,7 +712,7 @@ function BondAngleMark({
     const labelPos = mid.clone().multiplyScalar(labelRadius)
     // Tiny out-of-plane nudge so neighboring labels separate symmetrically.
     if (index > 0) {
-      labelPos.addScaledVector(axis, ((index % 2) * 2 - 1) * 0.05)
+      labelPos.addScaledVector(axis, ((index % 2) * 2 - 1) * 0.06)
     }
 
     return {
