@@ -48,7 +48,7 @@ const BOND_LEN = 1.55
 const LONE_LEN = 0.9
 const SPIN_RAD_PER_SEC = 0.85
 const HOME_DURATION_MS = 850
-const ANGLE_ARC_RADIUS = 0.72
+const ANGLE_ARC_RADIUS = 1.12
 const GENERIC_CENTRAL: AtomStyle = {
   element: '',
   color: '#2a3338',
@@ -498,7 +498,12 @@ function MoleculeModel({
           />
         ))}
         {arcs.map((arc, i) => (
-          <BondAngleMark key={`ang-${i}`} arc={arc} />
+          <BondAngleMark
+            key={`ang-${i}`}
+            arc={arc}
+            index={i}
+            lonePairDirs={layout.lonePairs}
+          />
         ))}
       </group>
     </group>
@@ -649,41 +654,71 @@ function formatAngleLabel(degrees: number): string {
   return `${Math.round(degrees)}°`
 }
 
-function BondAngleMark({ arc }: { arc: BondAngleArc }) {
+function BondAngleMark({
+  arc,
+  index,
+  lonePairDirs,
+}: {
+  arc: BondAngleArc
+  index: number
+  lonePairDirs: Vec3[]
+}) {
   const { curvePoints, labelPos, label } = useMemo(() => {
     const a = toVec3(arc.a).normalize()
     const b = toVec3(arc.b).normalize()
+    const angle = a.angleTo(b) || Math.PI
+
+    // Short-arc midpoint = open wedge between the two bonds.
+    let mid = a.clone().add(b)
+    if (mid.lengthSq() < 1e-8) {
+      // 180°: put the semicircle opposite any lone pairs when possible.
+      mid = new THREE.Vector3(0, 1, 0).cross(a)
+      if (mid.lengthSq() < 1e-8) mid = new THREE.Vector3(0, 0, 1).cross(a)
+      mid.normalize()
+      if (lonePairDirs.length > 0) {
+        const lp = new THREE.Vector3()
+        for (const d of lonePairDirs) lp.add(toVec3(d))
+        if (lp.lengthSq() > 1e-8 && mid.dot(lp) > 0) mid.negate()
+      }
+    } else {
+      mid.normalize()
+    }
+
     let axis = new THREE.Vector3().crossVectors(a, b)
     if (axis.lengthSq() < 1e-8) {
-      // Collinear / 180°: swing the semicircle through +Y in layout space so
-      // after principal-axis → world +Y the arc faces the home camera (+Z).
-      axis = new THREE.Vector3().crossVectors(a, new THREE.Vector3(0, 1, 0))
-      if (axis.lengthSq() < 1e-8) {
-        axis = new THREE.Vector3().crossVectors(a, new THREE.Vector3(0, 0, 1))
-      }
+      axis = new THREE.Vector3().crossVectors(a, mid)
     }
     axis.normalize()
+    // Ensure we rotate a → b along the short arc through `mid`.
+    const probe = a.clone().applyAxisAngle(axis, angle * 0.5).normalize()
+    if (probe.dot(mid) < 0) axis.negate()
 
-    const angle = a.angleTo(b) || Math.PI
+    // Out between the ligands (clear of nucleus + LP lobes); light stagger
+    // keeps equal-angle labels from stacking on top of each other.
+    const radius = ANGLE_ARC_RADIUS + (index % 3) * 0.06
+    const labelRadius = radius + 0.28
+
     const segments = Math.max(16, Math.ceil((angle / Math.PI) * 32))
     const curvePoints: THREE.Vector3[] = []
     for (let i = 0; i <= segments; i++) {
       const t = i / segments
-      const p = a.clone().applyAxisAngle(axis, angle * t)
-      curvePoints.push(p.multiplyScalar(ANGLE_ARC_RADIUS))
+      curvePoints.push(
+        a.clone().applyAxisAngle(axis, angle * t).multiplyScalar(radius),
+      )
     }
 
-    const labelPos = a
-      .clone()
-      .applyAxisAngle(axis, angle * 0.5)
-      .multiplyScalar(ANGLE_ARC_RADIUS + 0.18)
+    const labelPos = mid.clone().multiplyScalar(labelRadius)
+    // Tiny out-of-plane nudge so neighboring labels separate symmetrically.
+    if (index > 0) {
+      labelPos.addScaledVector(axis, ((index % 2) * 2 - 1) * 0.05)
+    }
 
     return {
       curvePoints,
       labelPos,
       label: formatAngleLabel(arc.degrees),
     }
-  }, [arc.a, arc.b, arc.degrees])
+  }, [arc.a, arc.b, arc.degrees, index, lonePairDirs])
 
   return (
     <group>
@@ -696,7 +731,7 @@ function BondAngleMark({ arc }: { arc: BondAngleArc }) {
       />
       <Billboard position={labelPos} follow>
         <Text
-          fontSize={0.16}
+          fontSize={0.15}
           color="#d8fff2"
           anchorX="center"
           anchorY="middle"
