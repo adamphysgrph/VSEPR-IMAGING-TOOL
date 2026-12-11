@@ -252,7 +252,7 @@ export default function App() {
                   <span className="formula-chip">{example.formula}</span>
                 </>
               ) : (
-                state.title
+                result.molecularGeometry
               )}
             </h1>
             <p>
