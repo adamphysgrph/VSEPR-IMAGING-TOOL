@@ -103,6 +103,18 @@ const TABLE: Record<
     bondAngle: '90°',
     description: 'Two opposite lone pairs leave four bonds in a flat square.',
   },
+  '3-3': {
+    electronGeometry: 'Octahedral',
+    molecularGeometry: 'T-shaped',
+    bondAngle: '~90°',
+    description: 'Three lone pairs leave three bonds in a T arrangement.',
+  },
+  '2-4': {
+    electronGeometry: 'Octahedral',
+    molecularGeometry: 'Linear',
+    bondAngle: '180°',
+    description: 'Four lone pairs leave only two opposite bonds — a straight line.',
+  },
 }
 
 export function classify(bonds: number, lonePairs: number): VseprResult {
@@ -471,56 +483,82 @@ function evenlyOnSphere(n: number): Vec3[] {
   return out
 }
 
+/** All 15 common intro-VSEPR AXE geometries (steric numbers 2–6). */
 export const PRESETS: { name: string; state: MoleculeState; tip: string }[] = [
   {
     name: 'Linear',
-    tip: '2 bonds',
+    tip: 'AX₂ · 2 bonds',
     state: { bonds: 2, lonePairs: 0, title: 'Linear' },
   },
   {
     name: 'Trigonal planar',
-    tip: '3 bonds',
+    tip: 'AX₃ · 3 bonds',
     state: { bonds: 3, lonePairs: 0, title: 'Trigonal planar' },
   },
   {
+    name: 'Bent',
+    tip: 'AX₂E · 2 bonds · 1 lone pair',
+    state: { bonds: 2, lonePairs: 1, title: 'Bent (~120°)' },
+  },
+  {
     name: 'Tetrahedral',
-    tip: '4 bonds',
+    tip: 'AX₄ · 4 bonds',
     state: { bonds: 4, lonePairs: 0, title: 'Tetrahedral' },
   },
   {
     name: 'Trigonal pyramidal',
-    tip: '3 bonds · 1 lone pair',
+    tip: 'AX₃E · 3 bonds · 1 lone pair',
     state: { bonds: 3, lonePairs: 1, title: 'Trigonal pyramidal' },
   },
   {
     name: 'Bent',
-    tip: '2 bonds · 2 lone pairs',
-    state: { bonds: 2, lonePairs: 2, title: 'Bent' },
+    tip: 'AX₂E₂ · 2 bonds · 2 lone pairs',
+    state: { bonds: 2, lonePairs: 2, title: 'Bent (~104.5°)' },
   },
   {
     name: 'Trigonal bipyramidal',
-    tip: '5 bonds',
+    tip: 'AX₅ · 5 bonds',
     state: { bonds: 5, lonePairs: 0, title: 'Trigonal bipyramidal' },
   },
   {
     name: 'Seesaw',
-    tip: '4 bonds · 1 lone pair',
+    tip: 'AX₄E · 4 bonds · 1 lone pair',
     state: { bonds: 4, lonePairs: 1, title: 'Seesaw' },
   },
   {
     name: 'T-shaped',
-    tip: '3 bonds · 2 lone pairs',
+    tip: 'AX₃E₂ · 3 bonds · 2 lone pairs',
     state: { bonds: 3, lonePairs: 2, title: 'T-shaped' },
   },
   {
+    name: 'Linear',
+    tip: 'AX₂E₃ · 2 bonds · 3 lone pairs',
+    state: { bonds: 2, lonePairs: 3, title: 'Linear (AX₂E₃)' },
+  },
+  {
     name: 'Octahedral',
-    tip: '6 bonds',
+    tip: 'AX₆ · 6 bonds',
     state: { bonds: 6, lonePairs: 0, title: 'Octahedral' },
   },
   {
+    name: 'Square pyramidal',
+    tip: 'AX₅E · 5 bonds · 1 lone pair',
+    state: { bonds: 5, lonePairs: 1, title: 'Square pyramidal' },
+  },
+  {
     name: 'Square planar',
-    tip: '4 bonds · 2 lone pairs',
+    tip: 'AX₄E₂ · 4 bonds · 2 lone pairs',
     state: { bonds: 4, lonePairs: 2, title: 'Square planar' },
+  },
+  {
+    name: 'T-shaped',
+    tip: 'AX₃E₃ · 3 bonds · 3 lone pairs',
+    state: { bonds: 3, lonePairs: 3, title: 'T-shaped (AX₃E₃)' },
+  },
+  {
+    name: 'Linear',
+    tip: 'AX₂E₄ · 2 bonds · 4 lone pairs',
+    state: { bonds: 2, lonePairs: 4, title: 'Linear (AX₂E₄)' },
   },
 ]
 
