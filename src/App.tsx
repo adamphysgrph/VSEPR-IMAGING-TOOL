@@ -21,6 +21,7 @@ export default function App() {
   const [state, setState] = useState<MoleculeState>(DEFAULT_STATE)
   const [example, setExample] = useState<ExampleMolecule | null>(null)
   const [autoSpin, setAutoSpin] = useState(false)
+  const [showBondAngles, setShowBondAngles] = useState(true)
   const [notice, setNotice] = useState<ExportNotice>(null)
   const [importError, setImportError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -278,6 +279,14 @@ export default function App() {
               />
               <span>Spin on symmetry axis</span>
             </label>
+            <label className="spin-toggle">
+              <input
+                type="checkbox"
+                checked={showBondAngles}
+                onChange={(e) => setShowBondAngles(e.target.checked)}
+              />
+              <span>Bond angles</span>
+            </label>
           </div>
 
           <MoleculeView
@@ -286,6 +295,7 @@ export default function App() {
             exportId={exportId}
             appearance={appearance}
             autoSpin={autoSpin}
+            showBondAngles={showBondAngles}
           />
 
           <div className="legend">
@@ -388,20 +398,6 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                </div>
-
-                <div className="field-grid single">
-                  <label>
-                    Title
-                    <input
-                      value={state.title}
-                      maxLength={48}
-                      onChange={(e) => {
-                        setExample(null)
-                        patch({ title: e.target.value })
-                      }}
-                    />
-                  </label>
                 </div>
               </section>
 

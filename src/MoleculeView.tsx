@@ -42,6 +42,7 @@ type Props = {
   exportId?: string
   appearance?: Appearance
   autoSpin?: boolean
+  showBondAngles?: boolean
 }
 
 const BOND_LEN = 1.55
@@ -214,7 +215,13 @@ function illustrationQuaternion(bonds: number, lonePairs: number): THREE.Quatern
 
 export const MoleculeView = forwardRef<MoleculeViewHandle, Props>(
   function MoleculeView(
-    { state, exportId = 'molecule-stage', appearance, autoSpin = false },
+    {
+      state,
+      exportId = 'molecule-stage',
+      appearance,
+      autoSpin = false,
+      showBondAngles = true,
+    },
     ref,
   ) {
     const result = classify(state.bonds, state.lonePairs)
@@ -291,6 +298,7 @@ export const MoleculeView = forwardRef<MoleculeViewHandle, Props>(
               lonePairs={state.lonePairs}
               appearance={look}
               autoSpin={autoSpin}
+              showBondAngles={showBondAngles}
               spinApi={spinApi}
             />
           </Canvas>
@@ -436,12 +444,14 @@ function MoleculeModel({
   lonePairs,
   appearance,
   autoSpin,
+  showBondAngles,
   spinApi,
 }: {
   bonds: number
   lonePairs: number
   appearance: Appearance
   autoSpin: boolean
+  showBondAngles: boolean
   spinApi: { angle: number; homeAnim: HomeAnim | null }
 }) {
   const layout = useMemo(
@@ -449,8 +459,8 @@ function MoleculeModel({
     [bonds, lonePairs],
   )
   const arcs = useMemo(
-    () => bondAngleArcs(bonds, lonePairs),
-    [bonds, lonePairs],
+    () => (showBondAngles ? bondAngleArcs(bonds, lonePairs) : []),
+    [bonds, lonePairs, showBondAngles],
   )
   const orient = useMemo(
     () => illustrationQuaternion(bonds, lonePairs),
