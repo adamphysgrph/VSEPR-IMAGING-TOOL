@@ -436,7 +436,7 @@ export default function App() {
                 <div className="preset-grid">
                   {PRESETS.map((preset) => (
                     <button
-                      key={preset.state.title}
+                      key={preset.name}
                       type="button"
                       className="preset-btn"
                       onClick={() => {
