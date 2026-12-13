@@ -94,7 +94,7 @@ const TABLE: Record<
   '5-1': {
     electronGeometry: 'Octahedral',
     molecularGeometry: 'Square pyramidal',
-    bondAngle: '~90°',
+    bondAngle: '~84.8° / ~89.5°',
     description: 'One lone pair leaves five bonds in a square pyramid.',
   },
   '4-2': {
@@ -261,7 +261,43 @@ function adjustBondAnglesForLonePairs(
       bonds: setTShapedBondAngles(layout.bonds),
     }
   }
+  if (
+    shape === 'Square pyramidal' &&
+    layout.bonds.length === 5 &&
+    layout.lonePairs[0]
+  ) {
+    return {
+      ...layout,
+      bonds: setSquarePyramidalBondAngles(layout.bonds, layout.lonePairs[0]),
+    }
+  }
   return layout
+}
+
+/**
+ * Square pyramidal: apical–basal angles near 84.8°, basal–basal near 89.5°.
+ * Bond order from domainLayout is the apical bond, then the four basal bonds.
+ */
+function setSquarePyramidalBondAngles(bonds: Vec3[], lone: Vec3): Vec3[] {
+  if (bonds.length < 5) return bonds
+  const apex = norm({ x: -lone.x, y: -lone.y, z: -lone.z })
+  const tilt = Math.cos((84.8 * Math.PI) / 180)
+  const radial = Math.sqrt(Math.max(0, 1 - tilt * tilt))
+  const basal = bonds.slice(1, 5).map((bond) => {
+    let side = sub(bond, {
+      x: apex.x * dot(bond, apex),
+      y: apex.y * dot(bond, apex),
+      z: apex.z * dot(bond, apex),
+    })
+    if (Math.hypot(side.x, side.y, side.z) < 1e-6) side = cross(apex, v(1, 0, 0))
+    side = norm(side)
+    return norm({
+      x: apex.x * tilt + side.x * radial,
+      y: apex.y * tilt + side.y * radial,
+      z: apex.z * tilt + side.z * radial,
+    })
+  })
+  return [apex, ...basal]
 }
 
 /**

@@ -722,6 +722,8 @@ function formatAngleLabel(degrees: number): string {
   if (Math.abs(degrees - 109.471) < 0.4) return '109.5°'
   if (Math.abs(degrees - 104.5) < 1.2) return '~104.5°'
   if (Math.abs(degrees - 107) < 1.2) return '~107°'
+  if (Math.abs(degrees - 84.8) < 0.4) return '~84.8°'
+  if (Math.abs(degrees - 89.5) < 0.4) return '~89.5°'
   if (Math.abs(degrees - 87.5) < 0.3) return '~87.5°'
   if (Math.abs(degrees - 87) < 1.2) return '~87°'
   if (Math.abs(degrees - 117) < 1.2) return '~117°'

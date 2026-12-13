@@ -223,7 +223,7 @@ export const EXAMPLES: ExampleMolecule[] = [
     lonePairs: 1,
     central: ELEMENT.Br,
     ligand: ELEMENT.F,
-    blurb: 'One lone pair leaves a square pyramid of fluorines.',
+    blurb: 'One lone pair leaves a square pyramid of fluorines, with angles about 84.8–89.5°.',
   },
   {
     id: 'xef4',
