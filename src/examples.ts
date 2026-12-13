@@ -91,7 +91,7 @@ export const EXAMPLES: ExampleMolecule[] = [
     lonePairs: 1,
     central: ELEMENT.S,
     ligand: ELEMENT.O,
-    blurb: 'Two bonds + one lone pair → bent, with an approximate angle of 120°.',
+    blurb: 'Two bonds + one lone pair → bent (~120° family).',
   },
   {
     id: 'ch4',
@@ -146,7 +146,7 @@ export const EXAMPLES: ExampleMolecule[] = [
     lonePairs: 2,
     central: ELEMENT.O,
     ligand: ELEMENT.H,
-    blurb: 'Two lone pairs give water its familiar V shape. The ideal sp³ angle is 109.5°.',
+    blurb: 'Two lone pairs give water its familiar V shape (~104.5°).',
   },
   {
     id: 'h2s',
