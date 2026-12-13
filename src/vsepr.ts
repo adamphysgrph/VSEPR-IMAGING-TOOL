@@ -40,7 +40,7 @@ const TABLE: Record<
   '2-1': {
     electronGeometry: 'Trigonal planar',
     molecularGeometry: 'Bent',
-    bondAngle: '~120°',
+    bondAngle: '120°',
     description: 'One lone pair squeezes the two bonds into a bent shape.',
   },
   '4-0': {
@@ -52,31 +52,31 @@ const TABLE: Record<
   '3-1': {
     electronGeometry: 'Tetrahedral',
     molecularGeometry: 'Trigonal pyramidal',
-    bondAngle: '~107°',
+    bondAngle: '109.5°',
     description: 'A lone pair occupies one tetrahedral corner, leaving a pyramid of bonds.',
   },
   '2-2': {
     electronGeometry: 'Tetrahedral',
     molecularGeometry: 'Bent',
-    bondAngle: '~104.5°',
+    bondAngle: '109.5°',
     description: 'Two lone pairs bend the remaining bonds into a V shape.',
   },
   '5-0': {
     electronGeometry: 'Trigonal bipyramidal',
     molecularGeometry: 'Trigonal bipyramidal',
-    bondAngle: '90° / 120°',
+    bondAngle: '90° / 120° / 180°',
     description: 'Five domains: three equatorial plus two axial positions.',
   },
   '4-1': {
     electronGeometry: 'Trigonal bipyramidal',
     molecularGeometry: 'Seesaw',
-    bondAngle: '~90° / ~120°',
+    bondAngle: '90° / 120°',
     description: 'The lone pair prefers an equatorial site, tipping the model into a seesaw.',
   },
   '3-2': {
     electronGeometry: 'Trigonal bipyramidal',
     molecularGeometry: 'T-shaped',
-    bondAngle: '~90°',
+    bondAngle: '90°',
     description: 'Two equatorial lone pairs leave three bonds in a T arrangement.',
   },
   '2-3': {
@@ -94,7 +94,7 @@ const TABLE: Record<
   '5-1': {
     electronGeometry: 'Octahedral',
     molecularGeometry: 'Square pyramidal',
-    bondAngle: '~90°',
+    bondAngle: '90°',
     description: 'One lone pair leaves five bonds in a square pyramid.',
   },
   '4-2': {
@@ -414,6 +414,31 @@ export type BondAngleArc = {
   a: Vec3
   b: Vec3
   degrees: number
+  /** AP Chemistry ideal angle label for this mark. */
+  label: string
+}
+
+/**
+ * Ideal bond-angle labels used at the AP Chemistry level.
+ * sp → 180°, sp² → 120°, sp³ → 109.5°. Expanded shells keep the
+ * parent ideal angles (90°, 120°, 180°) rather than measured deviations.
+ */
+export function apAngleLabel(
+  bonds: number,
+  lonePairs: number,
+  degrees: number,
+): string {
+  const domains = bonds + lonePairs
+  if (degrees > 165) return '180°'
+  if (domains <= 2) return '180°'
+  if (domains === 3) return '120°'
+  if (domains === 4) return '109.5°'
+  if (domains === 5) return degrees > 105 ? '120°' : '90°'
+  if (domains >= 6) return degrees > 150 ? '180°' : '90°'
+  if (Math.abs(degrees - 180) < 20) return '180°'
+  if (Math.abs(degrees - 120) < 15) return '120°'
+  if (Math.abs(degrees - 109.5) < 12) return '109.5°'
+  return '90°'
 }
 
 /**
@@ -434,7 +459,12 @@ export function bondAngleArcs(
       if (degrees < 5) continue
       // Opposite ligands clutter octahedral / TBP; keep 180° only for true linear.
       if (degrees > 175 && dirs.length > 2) continue
-      pairs.push({ a: dirs[i], b: dirs[j], degrees })
+      pairs.push({
+        a: dirs[i],
+        b: dirs[j],
+        degrees,
+        label: apAngleLabel(bonds, lonePairs, degrees),
+      })
     }
   }
 

@@ -718,17 +718,6 @@ function LonePair({
   )
 }
 
-function formatAngleLabel(degrees: number): string {
-  if (Math.abs(degrees - 109.471) < 0.4) return '109.5°'
-  if (Math.abs(degrees - 104.5) < 1.2) return '~104.5°'
-  if (Math.abs(degrees - 107) < 1.2) return '~107°'
-  if (Math.abs(degrees - 120) < 0.6) return '120°'
-  if (Math.abs(degrees - 90) < 0.6) return '90°'
-  if (Math.abs(degrees - 180) < 0.6) return '180°'
-  if (degrees > 115 && degrees < 122) return '~120°'
-  return `${Math.round(degrees)}°`
-}
-
 function BondAngleMark({
   arc,
   lonePairDirs,
@@ -776,9 +765,9 @@ function BondAngleMark({
     return {
       curvePoints,
       labelPos,
-      label: formatAngleLabel(arc.degrees),
+      label: arc.label,
     }
-  }, [arc.a, arc.b, arc.degrees, lonePairDirs])
+  }, [arc.a, arc.b, arc.degrees, arc.label, lonePairDirs])
 
   return (
     <group>
