@@ -76,7 +76,7 @@ const TABLE: Record<
   '3-2': {
     electronGeometry: 'Trigonal bipyramidal',
     molecularGeometry: 'T-shaped',
-    bondAngle: '~90°',
+    bondAngle: '~87.5°',
     description: 'Two equatorial lone pairs leave three bonds in a T arrangement.',
   },
   '2-3': {
@@ -255,7 +255,46 @@ function adjustBondAnglesForLonePairs(
       bonds: setSeesawBondAngles(layout.bonds, layout.lonePairs[0]),
     }
   }
+  if (shape === 'T-shaped' && layout.bonds.length === 3) {
+    return {
+      ...layout,
+      bonds: setTShapedBondAngles(layout.bonds),
+    }
+  }
   return layout
+}
+
+/**
+ * T-shaped: axial–equatorial angles sit around 87–88°.
+ * Bond order from domainLayout is the equatorial stem, then two axial bonds.
+ */
+function setTShapedBondAngles(bonds: Vec3[]): Vec3[] {
+  if (bonds.length < 3) return bonds
+  const eq = norm(bonds[0])
+  let axis = sub(bonds[1], {
+    x: eq.x * dot(bonds[1], eq),
+    y: eq.y * dot(bonds[1], eq),
+    z: eq.z * dot(bonds[1], eq),
+  })
+  if (Math.hypot(axis.x, axis.y, axis.z) < 1e-6) axis = cross(eq, v(0, 1, 0))
+  axis = norm(axis)
+  if (dot(axis, bonds[1]) < 0) {
+    axis = { x: -axis.x, y: -axis.y, z: -axis.z }
+  }
+
+  const sinPhi = Math.cos((87.5 * Math.PI) / 180)
+  const cosPhi = Math.sqrt(Math.max(0, 1 - sinPhi * sinPhi))
+  const top = norm({
+    x: axis.x * cosPhi + eq.x * sinPhi,
+    y: axis.y * cosPhi + eq.y * sinPhi,
+    z: axis.z * cosPhi + eq.z * sinPhi,
+  })
+  const bot = norm({
+    x: axis.x * -cosPhi + eq.x * sinPhi,
+    y: axis.y * -cosPhi + eq.y * sinPhi,
+    z: axis.z * -cosPhi + eq.z * sinPhi,
+  })
+  return [eq, top, bot]
 }
 
 /**

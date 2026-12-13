@@ -190,7 +190,7 @@ export const EXAMPLES: ExampleMolecule[] = [
     lonePairs: 2,
     central: ELEMENT.Cl,
     ligand: ELEMENT.F,
-    blurb: 'Two equatorial lone pairs leave a T of bonds.',
+    blurb: 'Two equatorial lone pairs leave a T of bonds, about 87–88° apart.',
   },
   {
     id: 'xef2',
