@@ -6,9 +6,7 @@ import {
   canAddLonePair,
   classify,
   DEFAULT_STATE,
-  MAX_BONDS,
   MAX_DOMAINS,
-  MAX_LONE_PAIRS,
   PRESETS,
   type MoleculeState,
 } from './vsepr'
@@ -23,8 +21,6 @@ export default function App() {
   const [autoSpin, setAutoSpin] = useState(false)
   const [showBondAngles, setShowBondAngles] = useState(true)
   const [notice, setNotice] = useState<ExportNotice>(null)
-  const [importError, setImportError] = useState<string | null>(null)
-  const fileRef = useRef<HTMLInputElement>(null)
   const moleculeRef = useRef<MoleculeViewHandle>(null)
   const stageId = useId().replace(/:/g, '')
   const exportId = `molecule-stage-${stageId}`
@@ -40,7 +36,6 @@ export default function App() {
 
   const patch = useCallback((partial: Partial<MoleculeState>) => {
     setState((prev) => ({ ...prev, ...partial }))
-    setImportError(null)
   }, [])
 
   const adjustDomains = (partial: Partial<MoleculeState>) => {
@@ -81,7 +76,6 @@ export default function App() {
       lonePairs: mol.lonePairs,
       title: mol.name,
     })
-    setImportError(null)
     moleculeRef.current?.resetHome()
   }
 
@@ -113,61 +107,6 @@ export default function App() {
     setNotice({ kind: 'ok', text: 'PNG downloaded — ready for slides or worksheets.' })
   }
 
-  const exportJson = () => {
-    const payload = {
-      format: 'vsepr-rigids/v3',
-      exportedAt: new Date().toISOString(),
-      molecule: state,
-      exampleId: example?.id ?? null,
-      analysis: {
-        stericNumber: result.stericNumber,
-        electronGeometry: result.electronGeometry,
-        molecularGeometry: result.molecularGeometry,
-        bondAngle: result.bondAngle,
-      },
-    }
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json',
-    })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    const slug = (state.title || 'molecule')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-    link.download = `${slug || 'molecule'}-vsepr.json`
-    link.href = url
-    link.click()
-    URL.revokeObjectURL(url)
-    setNotice({ kind: 'ok', text: 'JSON exported — reload it later with Import.' })
-  }
-
-  const onImportFile = async (file: File | undefined) => {
-    if (!file) return
-    try {
-      const text = await file.text()
-      const data = JSON.parse(text) as {
-        molecule?: Partial<MoleculeState>
-      } & Partial<MoleculeState>
-      const raw: Partial<MoleculeState> = data.molecule ?? data
-      const next: MoleculeState = {
-        bonds: clampInt(Number(raw.bonds), 0, MAX_BONDS),
-        lonePairs: clampInt(Number(raw.lonePairs), 0, MAX_LONE_PAIRS),
-        title: String(raw.title ?? 'Imported model').slice(0, 48),
-      }
-      if (next.bonds + next.lonePairs > MAX_DOMAINS) {
-        next.lonePairs = Math.max(0, MAX_DOMAINS - next.bonds)
-      }
-      setExample(null)
-      setState(next)
-      setTab('builder')
-      setImportError(null)
-      setNotice({ kind: 'ok', text: `Imported “${next.title}”.` })
-    } catch {
-      setImportError('That file is not a valid VSEPR JSON export.')
-    }
-  }
-
   const appearance = example
     ? {
         central: example.central,
@@ -186,29 +125,9 @@ export default function App() {
           <p className="brand-sub">VSEPR molecule studio for lessons</p>
         </div>
         <div className="export-actions">
-          <button type="button" className="btn btn-ghost" onClick={exportJson}>
-            Export JSON
-          </button>
           <button type="button" className="btn btn-primary" onClick={exportPng}>
             Export PNG
           </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => fileRef.current?.click()}
-          >
-            Import
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            className="sr-only"
-            onChange={(e) => {
-              void onImportFile(e.target.files?.[0])
-              e.target.value = ''
-            }}
-          />
         </div>
       </header>
 
@@ -233,12 +152,12 @@ export default function App() {
         </button>
       </div>
 
-      {(notice || importError) && (
+      {notice && (
         <div
-          className={`toast ${notice?.kind === 'err' || importError ? 'toast-err' : 'toast-ok'}`}
+          className={`toast ${notice.kind === 'err' ? 'toast-err' : 'toast-ok'}`}
           role="status"
         >
-          {importError ?? notice?.text}
+          {notice.text}
         </div>
       )}
 
@@ -438,7 +357,6 @@ export default function App() {
                       onClick={() => {
                         setExample(null)
                         setState(preset.state)
-                        setImportError(null)
                         moleculeRef.current?.resetHome()
                       }}
                       title={preset.tip}
@@ -502,9 +420,4 @@ export default function App() {
       </footer>
     </div>
   )
-}
-
-function clampInt(n: number, min: number, max: number): number {
-  if (!Number.isFinite(n)) return min
-  return Math.min(max, Math.max(min, Math.round(n)))
 }
