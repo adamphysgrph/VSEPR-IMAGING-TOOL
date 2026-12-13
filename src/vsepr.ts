@@ -70,7 +70,7 @@ const TABLE: Record<
   '4-1': {
     electronGeometry: 'Trigonal bipyramidal',
     molecularGeometry: 'Seesaw',
-    bondAngle: '~90° / ~120°',
+    bondAngle: '~87° / ~117°',
     description: 'The lone pair prefers an equatorial site, tipping the model into a seesaw.',
   },
   '3-2': {
@@ -245,7 +245,68 @@ function adjustBondAnglesForLonePairs(
       bonds: setPyramidBondAngle(layout.bonds, layout.lonePairs[0], 107),
     }
   }
+  if (
+    shape === 'Seesaw' &&
+    layout.bonds.length === 4 &&
+    layout.lonePairs[0]
+  ) {
+    return {
+      ...layout,
+      bonds: setSeesawBondAngles(layout.bonds, layout.lonePairs[0]),
+    }
+  }
   return layout
+}
+
+/**
+ * Seesaw: equatorial pair at ~117°, axial–equatorial at ~87°.
+ * Bond order from domainLayout is two equatorial, then two axial.
+ */
+function setSeesawBondAngles(bonds: Vec3[], lone: Vec3): Vec3[] {
+  if (bonds.length < 4) return bonds
+  const L = norm(lone)
+  let axis = sub(bonds[2], {
+    x: L.x * dot(bonds[2], L),
+    y: L.y * dot(bonds[2], L),
+    z: L.z * dot(bonds[2], L),
+  })
+  if (Math.hypot(axis.x, axis.y, axis.z) < 1e-6) axis = cross(L, v(0, 1, 0))
+  axis = norm(axis)
+
+  const eqBisector = norm({ x: -L.x, y: -L.y, z: -L.z })
+  let side = norm(cross(axis, L))
+  if (dot(side, bonds[0]) < 0) {
+    side = { x: -side.x, y: -side.y, z: -side.z }
+  }
+
+  const half = ((117 / 2) * Math.PI) / 180
+  const eq1 = norm({
+    x: eqBisector.x * Math.cos(half) + side.x * Math.sin(half),
+    y: eqBisector.y * Math.cos(half) + side.y * Math.sin(half),
+    z: eqBisector.z * Math.cos(half) + side.z * Math.sin(half),
+  })
+  const eq2 = norm({
+    x: eqBisector.x * Math.cos(half) - side.x * Math.sin(half),
+    y: eqBisector.y * Math.cos(half) - side.y * Math.sin(half),
+    z: eqBisector.z * Math.cos(half) - side.z * Math.sin(half),
+  })
+
+  const sinPhi = Math.min(
+    0.95,
+    Math.max(0, Math.cos((87 * Math.PI) / 180) / Math.cos(half)),
+  )
+  const cosPhi = Math.sqrt(Math.max(0, 1 - sinPhi * sinPhi))
+  const top = norm({
+    x: axis.x * cosPhi + eqBisector.x * sinPhi,
+    y: axis.y * cosPhi + eqBisector.y * sinPhi,
+    z: axis.z * cosPhi + eqBisector.z * sinPhi,
+  })
+  const bot = norm({
+    x: axis.x * -cosPhi + eqBisector.x * sinPhi,
+    y: axis.y * -cosPhi + eqBisector.y * sinPhi,
+    z: axis.z * -cosPhi + eqBisector.z * sinPhi,
+  })
+  return [eq1, eq2, top, bot]
 }
 
 function setPairAngle(a: Vec3, b: Vec3, degrees: number): [Vec3, Vec3] {
@@ -433,7 +494,7 @@ export function bondAngleArcs(
       const degrees = angleDeg(dirs[i], dirs[j])
       if (degrees < 5) continue
       // Opposite ligands clutter octahedral / TBP; keep 180° only for true linear.
-      if (degrees > 175 && dirs.length > 2) continue
+      if (degrees > 160 && dirs.length > 2) continue
       pairs.push({ a: dirs[i], b: dirs[j], degrees })
     }
   }

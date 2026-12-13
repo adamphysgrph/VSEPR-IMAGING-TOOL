@@ -179,7 +179,7 @@ export const EXAMPLES: ExampleMolecule[] = [
     lonePairs: 1,
     central: ELEMENT.S,
     ligand: ELEMENT.F,
-    blurb: 'Equatorial lone pair tips the molecule into a seesaw.',
+    blurb: 'Equatorial lone pair tips the molecule into a seesaw (~87° / ~117°).',
   },
   {
     id: 'clf3',
