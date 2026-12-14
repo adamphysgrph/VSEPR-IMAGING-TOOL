@@ -521,8 +521,10 @@ export function principalAxis(bonds: number, lonePairs: number): Vec3 {
       return b[b.length - 1] ? norm(b[b.length - 1]) : v(0, 0, 1)
     }
     case 'Seesaw':
-      // C₂ through the equatorial lone pair
-      return lp[0] ? norm(lp[0]) : v(0, 1, 0)
+      // Axial pair (~174°) stands vertical; lone pair and equatorial bonds
+      // sweep horizontally around that axis.
+      if (b.length >= 4) return norm(sub(b[2], b[3]))
+      return b[2] ? norm(b[2]) : v(0, 0, 1)
     case 'T-shaped':
       // C₂ along the unique equatorial stem
       return b[0] ? norm(b[0]) : v(1, 0, 0)
